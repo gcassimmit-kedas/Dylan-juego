@@ -486,6 +486,25 @@ const texCuadros = textura(128, 128, (x, w, h) => {
   for (let i = 0; i < 4; i++) { x.fillRect(i * 32 + 26, 0, 2, h); x.fillRect(0, i * 32 + 26, w, 2); }
 }, 2, 2);
 
+// Texturas de imagen (carpeta texturas/, generadas con Higgsfield). Mientras cargan, o si faltara alguna,
+// se ven las dibujadas por código de arriba: el juego nunca se queda sin textura.
+const texPastoMenu = texPasto.clone();
+function conImagen(archivo, ...texs) {
+  const img = new Image();
+  img.onload = () => { for (const t of texs) { t.image = img; t.needsUpdate = true; } };
+  img.src = 'texturas/' + archivo;
+}
+conImagen('pasto.jpg', texPasto, texPastoMenu);
+conImagen('corteza.jpg', texCorteza);
+conImagen('hojas.jpg', texHojas);
+conImagen('pino.jpg', texPino);
+conImagen('tablas.jpg', texTablas);
+conImagen('cofre.jpg', texCofre);
+conImagen('tejas.jpg', texTejas);
+conImagen('piedra.jpg', texPiedra);
+conImagen('pelaje.jpg', texPelaje);
+conImagen('cuadros.jpg', texCuadros);
+
 const mat = c => new THREE.MeshLambertMaterial(c instanceof THREE.Texture ? { map: c } : { color: c });
 const M = {
   corteza: mat(texCorteza), hojas: new THREE.MeshLambertMaterial({ map: texHojas, flatShading: true }),
@@ -724,7 +743,7 @@ const menuCam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 1
 menuEscena.add(new THREE.HemisphereLight(0x6F86B8, 0x1B2A1A, 0.55));
 const menuLuna = new THREE.DirectionalLight(0x9FB4E0, 0.35); menuLuna.position.set(-4, 8, 3); menuEscena.add(menuLuna);
 {
-  const suelo = new THREE.Mesh(new THREE.CircleGeometry(30, 40), new THREE.MeshLambertMaterial({ map: texPasto.clone() }));
+  const suelo = new THREE.Mesh(new THREE.CircleGeometry(30, 40), new THREE.MeshLambertMaterial({ map: texPastoMenu }));
   suelo.material.map.repeat.set(12, 12); suelo.material.map.needsUpdate = true;
   suelo.rotation.x = -Math.PI / 2; suelo.receiveShadow = true; menuEscena.add(suelo);
   for (let i = 0; i < 16; i++) {

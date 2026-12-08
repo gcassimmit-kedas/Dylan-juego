@@ -101,6 +101,11 @@ Producto **consumible** de Google Play `com.dylan.shooter2027.doble`, a **3 €*
 - [ ] Opcional, más adelante: comprobar los pagos en el servidor (API de Google Play con una cuenta de servicio, guardada como secreto en Render, nunca en el repositorio) para que la potencia valga también en línea.
 - [ ] iOS: sin compras por ahora. Si se añaden, hace falta el producto en App Store Connect y "Restaurar compras".
 
+## Texturas generadas con Higgsfield
+
+- Suelo de Shooter 2027 (`src/shooter/texturas/suelo.jpg`) y diez texturas de Brasas (`public/brasas/texturas/`), 512 px en JPG (unos 800 KB en total). Van empaquetadas: funcionan sin conexión. Si una no carga, el juego usa la dibujada por código.
+- [ ] **Comprobar los derechos de uso comercial** en las condiciones del plan de Higgsfield de la cuenta que las generó antes de publicar en las tiendas.
+
 ## Formularios de las tiendas (respuestas según el estado actual)
 
 - **Apple, privacidad de la app:** los jugadores no escriben nada y los nombres son automáticos, así que la respuesta probable es "Datos no recopilados". La dirección IP se usa solo para mantener la conexión y no se guarda **(comprobar si Apple pide declararla)**. El contador de jugadores es un total anónimo sin identificador ni vínculo con nadie; según la definición de Apple no debería contar como recopilación, pero **conviene revisarlo al rellenar el formulario** (si se declara, sería "Analítica", no vinculada al usuario y sin rastreo).

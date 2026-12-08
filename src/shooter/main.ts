@@ -10,6 +10,7 @@ import { MAT, makeSoldier, animateSoldier, showWeapon, makeRobot, animateRobot, 
 import { NetSession, serverUrl } from './net.ts';
 import { VISIT_KEY, visitsUrl, parseTotal, visitsLabel } from './visits.ts';
 import { initBoostShop } from './compras.ts';
+import sueloUrl from './texturas/suelo.jpg';
 import { normalizeForFilter } from './moderation.ts';
 import type { RoomInfo } from './protocol.ts';
 import { Effects, SOFT } from './fx.ts';
@@ -98,18 +99,30 @@ const fx = new Effects(scene);
 // ---------- Terreno ----------
 function seeded(seed: number) { let s = seed; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
 
-function groundTexture() {
-  const N = 1024, c = document.createElement('canvas');
+/**
+ * Suelo del campo. La base es la textura de imagen (generada con Higgsfield) repetida; mientras carga, o si falta,
+ * se dibuja por código. Encima van siempre los caminos de tierra y los cráteres, con la misma semilla.
+ */
+const groundCanvas = document.createElement('canvas');
+function paintGround(base: HTMLImageElement | null) {
+  const N = 1024, c = groundCanvas;
   c.width = c.height = N;
   const g = c.getContext('2d')!, r = seeded(11);
   g.fillStyle = '#6e9a3c'; g.fillRect(0, 0, N, N);
-  for (let i = 0; i < 260; i++) { // manchas grandes de tono
+  if (base) {
+    // 6 x 6 repeticiones de la imagen en el campo: unos 13 m por baldosa
+    const tile = N / 6;
+    for (let x = 0; x < N; x += tile) for (let y = 0; y < N; y += tile) g.drawImage(base, x, y, tile, tile);
+  }
+  for (let i = 0; i < 260; i++) { // manchas grandes de tono (más suaves sobre la imagen)
     const x = r() * N, y = r() * N, rad = 30 + r() * 90;
+    if (base) g.globalAlpha = 0.35;
     const grd = g.createRadialGradient(x, y, 0, x, y, rad);
     const col = ['122,166,70', '96,138,52', '134,170,78', '104,150,58'][Math.floor(r() * 4)];
     grd.addColorStop(0, `rgba(${col},0.55)`); grd.addColorStop(1, `rgba(${col},0)`);
     g.fillStyle = grd; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
+  g.globalAlpha = 1;
   // Caminos de tierra
   g.lineCap = 'round';
   for (let k = 0; k < 3; k++) {
@@ -120,7 +133,7 @@ function groundTexture() {
     g.stroke();
     g.strokeStyle = 'rgba(110,86,56,0.35)'; g.lineWidth = 4; g.stroke(); // roderas
   }
-  for (let i = 0; i < 9000; i++) { // briznas
+  for (let i = 0; i < (base ? 0 : 9000); i++) { // briznas (la imagen ya las tiene)
     g.fillStyle = ['#7fae48', '#5d8a31', '#8cbc55', '#577f2c', '#9ac462'][Math.floor(r() * 5)];
     g.globalAlpha = 0.6; g.fillRect(r() * N, r() * N, 1.5, 3 + r() * 4);
   }
@@ -132,9 +145,15 @@ function groundTexture() {
     g.fillStyle = grd; g.beginPath(); g.arc(x, y, rad * 1.3, 0, Math.PI * 2); g.fill();
   }
   g.globalAlpha = 1;
-  const t = new THREE.CanvasTexture(c);
+}
+function groundTexture() {
+  paintGround(null);
+  const t = new THREE.CanvasTexture(groundCanvas);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const img = new Image();
+  img.onload = () => { paintGround(img); t.needsUpdate = true; };
+  img.src = sueloUrl;
   return t;
 }
 const field = new THREE.Mesh(new THREE.PlaneGeometry(A * 2, A * 2), new THREE.MeshStandardMaterial({ map: groundTexture(), roughness: 1 }));
