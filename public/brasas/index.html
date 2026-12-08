@@ -264,7 +264,7 @@
   </div>
   <div id="ayudaBtn" role="button" aria-label="Ayuda"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg></div>
   <div id="fijar"><b>Haz clic para jugar</b><br><span>El mouse mueve la cámara. Esc lo suelta.</span></div>
-  <div id="hint">Junta carbón y madera para el fuego; si se apaga, entran los lobos. Usa la mesa de crafteo junto al fuego. Hay un niño en cada una de las 4 cuevas, vigiladas por lobos. De noche, apunta la linterna al ciervo gigante.<br><br><b>Táctil:</b> joystick para caminar, arrastra para mirar, toca el inventario.<br><b>Computadora:</b> haz clic para fijar el mouse. WASD moverse, Shift correr, clic izquierdo atacar, disparar o colocar (mantenlo para talar), clic derecho o E interactuar, rueda cambiar de arma, L linterna, 1 a 0 inventario, Esc soltar el mouse.</div>
+  <div id="hint">Junta carbón y madera para el fuego; si se apaga, entran los lobos. Usa la mesa de crafteo junto al fuego. Todo lo que echas al fuego sube de nivel la fogata (máximo 5): cada nivel hace el fuego más grande y abre más bosque más allá de la niebla. Hay un niño en cada una de las 4 cuevas, cada una más lejos y con más lobos: para llegar a las últimas hay que subir la fogata. De noche, apunta la linterna al ciervo gigante.<br><br><b>Táctil:</b> joystick para caminar, arrastra para mirar, toca el inventario.<br><b>Computadora:</b> haz clic para fijar el mouse. WASD moverse, Shift correr, clic izquierdo atacar, disparar o colocar (mantenlo para talar), clic derecho o E interactuar, rueda cambiar de arma, L linterna, 1 a 0 inventario, Esc soltar el mouse.</div>
   <div id="joy"><div id="knob"></div></div>
   <div id="act">Atacar</div>
   <div id="hotbar"></div>
@@ -320,9 +320,25 @@ Math.random = () => {
 const CICLO = { dia: 120, noche: 75, transicion: 8 };   // segundos
 const NOCHES_META = 99, GEMAS_PREMIO = 10;
 const RADIO_INICIAL = 4, RADIO_MAX = 50, RADIO_APAGADO = 1.8;
+// Niveles de la fogata: suben con todo el combustible que le echas (en metros de fuego). Hay un nivel máximo.
+// Cada nivel deja crecer más el fuego y abre más mundo: el bosque llega hasta "mundo" metros desde el centro.
+const NIVELES_FOGATA = [
+  { total: 0, radio: 14, mundo: 95 },
+  { total: 25, radio: 22, mundo: 120 },
+  { total: 60, radio: 32, mundo: 145 },
+  { total: 110, radio: 42, mundo: 170 },
+  { total: 175, radio: 50, mundo: 195 },
+];
+const NIVEL_MAX = NIVELES_FOGATA.length, MUNDO_MAX = NIVELES_FOGATA[NIVEL_MAX - 1].mundo;
+const fogataNivel = { nivel: 1, total: 0 };
+const datosNivel = () => NIVELES_FOGATA[fogataNivel.nivel - 1];
+const limiteMundo = () => datosNivel().mundo;
+const radioMax = () => datosNivel().radio;
 const COMBUSTIBLE = { carbon: 2.5, madera: 1.0 };       // metros que agrega cada pieza
 const QUEMA = { dia: 0.012, noche: 0.02 };              // metros por segundo que se consume
 const N_CASAS = 8, N_CARBON_SUELTO = 14, N_COFRES_SUELTOS = 7, N_NINOS = 4, N_ARBOLES = 150;
+// Lo que hay fuera de la primera zona (se puede ir al subir la fogata de nivel)
+const N_CASAS_FUERA = 6, N_ARBOLES_FUERA = 260, N_ROCAS_FUERA = 50, N_CARBON_FUERA = 16, N_COFRES_FUERA = 10;
 
 // =====================================================================
 // Personajes y guardado
@@ -809,7 +825,7 @@ scene.add(estrellas);
 // Terreno
 function h(x, z) { return 1.6 * Math.sin(x * 0.05) * Math.cos(z * 0.06) + 0.5 * Math.sin(x * 0.15 + z * 0.1); }
 {
-  const g = new THREE.PlaneGeometry(200, 200, 140, 140);
+  const g = new THREE.PlaneGeometry(MUNDO_MAX * 2 + 10, MUNDO_MAX * 2 + 10, 220, 220);
   g.rotateX(-Math.PI / 2);
   const p = g.attributes.position, cols = [];
   for (let i = 0; i < p.count; i++) {
@@ -863,6 +879,71 @@ function construirAnillo(R) {
 }
 construirAnillo(circulo.radio);
 
+// Borde del mundo: una pared de niebla en el límite de la zona abierta. Se aleja al subir la fogata de nivel.
+const nieblaBorde = new THREE.Group();
+{
+  const c = document.createElement('canvas'); c.width = 4; c.height = 128;
+  const g = c.getContext('2d'), grd = g.createLinearGradient(0, 0, 0, 128);
+  grd.addColorStop(0, 'rgba(230,236,240,0)'); grd.addColorStop(0.55, 'rgba(230,236,240,0.55)'); grd.addColorStop(1, 'rgba(230,236,240,0.9)');
+  g.fillStyle = grd; g.fillRect(0, 0, 4, 128);
+  const m = new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  for (let k = 0; k < 4; k++) {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(1, 28), m);
+    p.userData.lado = k; p.renderOrder = 2; nieblaBorde.add(p);
+  }
+  scene.add(nieblaBorde);
+}
+function colocarNiebla() {
+  const L = limiteMundo();
+  nieblaBorde.visible = L < MUNDO_MAX;
+  for (const p of nieblaBorde.children) {
+    const k = p.userData.lado, eje = k < 2;          // 0,1: paredes en x = ±L; 2,3: en z = ±L
+    const signo = k % 2 ? -1 : 1;
+    p.scale.x = L * 2 + 6;
+    p.position.set(eje ? signo * (L + 1) : 0, 11, eje ? 0 : signo * (L + 1));
+    p.rotation.y = eje ? Math.PI / 2 : 0;
+  }
+}
+colocarNiebla();
+let avisoBordeT = 0;
+function avisoBorde() {
+  if (estado !== 'jugando' || performance.now() - avisoBordeT < 4000) return;
+  avisoBordeT = performance.now();
+  aviso(fogataNivel.nivel < NIVEL_MAX ? 'Niebla espesa. Sube la fogata al nivel ' + (fogataNivel.nivel + 1) + ' para seguir explorando' : 'Aquí termina el bosque');
+}
+function ponerNivel(n) {
+  fogataNivel.nivel = Math.max(1, Math.min(NIVEL_MAX, n));
+  colocarNiebla();
+  if (estado !== 'menu') actualizarHud();
+}
+// Suma combustible al total de la fogata y sube de nivel si llega. Devuelve true si subió.
+function sumarCombustible(metros) {
+  fogataNivel.total += metros;
+  let nuevo = fogataNivel.nivel;
+  while (nuevo < NIVEL_MAX && fogataNivel.total >= NIVELES_FOGATA[nuevo].total) nuevo++;
+  if (nuevo === fogataNivel.nivel) return false;
+  ponerNivel(nuevo);
+  aviso(nuevo === NIVEL_MAX
+    ? 'La fogata llegó al nivel máximo (' + NIVEL_MAX + '). Todo el bosque está abierto'
+    : 'La fogata subió al nivel ' + nuevo + '. El bosque se abre hasta ' + limiteMundo() + ' m');
+  return true;
+}
+// Los árboles y rocas lejanos no se dibujan (la niebla ya los tapa): así el mundo grande va fluido en el móvil
+let ocultarT = 0;
+function ocultarLejanos(dt) {
+  ocultarT -= dt;
+  if (ocultarT > 0) return;
+  ocultarT = 0.4;
+  // Hasta donde llega la niebla (de noche es mucho más corta), con un tope: más allá ya no se distinguen
+  const D = Math.min(scene.fog.far + 4, 118) ** 2;
+  for (const a of arboles) if (!a.talado) a.grupo.visible = dist2(a.x, a.z, pos.x, pos.z) < D;
+  for (const r of rocas) if (r.vida > 0) r.mesh.visible = dist2(r.x, r.z, pos.x, pos.z) < D;
+  for (const c of casas) c.grupo.visible = dist2(c.x, c.z, pos.x, pos.z) < D;
+  for (const c of cofres) c.grupo.visible = dist2(c.x, c.z, pos.x, pos.z) < D;
+  for (const l of lobos) l.m.grupo.visible = dist2(l.x, l.z, pos.x, pos.z) < D;   // cada lobo son unas 30 piezas
+  for (const n of ninos) n.p.grupo.visible = dist2(n.x, n.z, pos.x, pos.z) < D;
+}
+
 // Casas
 const muros = [], casas = [];
 function crearCasa(cx, cz) {
@@ -894,7 +975,7 @@ function crearCasa(cx, cz) {
   piso.position.y = 0.02; grupo.add(piso);
   sombra(grupo, true);
   scene.add(grupo);
-  casas.push({ x: cx, z: cz });
+  casas.push({ x: cx, z: cz, grupo });
 }
 const cuevas = [];   // { x, z, ang } — 4 cuevas, una por niño; se eligen después de las casas
 const N_CUEVAS = 4;
@@ -907,22 +988,39 @@ for (let i = 0; i < 400 && casas.length < N_CASAS; i++) {
   if (casas.some(c => dist2(x, z, c.x, c.z) < 18 * 18)) continue;
   crearCasa(x, z);
 }
+// Punto al azar en la franja del mundo entre dos distancias al borde (el mayor de |x| y |z|, como el límite)
+function enFranja(min, max) {
+  for (let i = 0; i < 60; i++) {
+    const x = rnd(-max, max), z = rnd(-max, max), d = Math.max(Math.abs(x), Math.abs(z));
+    if (d >= min && d <= max) return { x, z };
+  }
+  return { x: (min + max) / 2, z: rnd(-min, min) };
+}
+// Casas en las zonas que se abren al subir la fogata (más botín lejos)
+for (let i = 0, n = 0; i < 600 && n < N_CASAS_FUERA; i++) {
+  const { x, z } = enFranja(102, MUNDO_MAX - 8);
+  if (casas.some(c => dist2(x, z, c.x, c.z) < 22 * 22)) continue;
+  crearCasa(x, z); n++;
+}
 
 // Cuevas de los niños: repartidas lejos de la fogata y separadas entre sí, con la entrada mirando al fuego
-for (let i = 0; i < 2000 && cuevas.length < N_CUEVAS; i++) {
-  const x = rnd(-76, 76), z = rnd(-76, 76);
-  if (dist2(x, z, fogata.x, fogata.z) < 40 * 40) continue;
-  if (casas.some(c => dist2(x, z, c.x, c.z) < 15 * 15)) continue;
-  if (cuevas.some(c => dist2(x, z, c.x, c.z) < 38 * 38)) continue;
-  cuevas.push({ x, z, ang: Math.atan2(fogata.z - z, fogata.x - x) });
-}
-for (const [x, z] of [[62, 58], [-62, 58], [62, -70], [-62, -70]]) {   // por si no hubo lugar al azar
-  if (cuevas.length >= N_CUEVAS) break;
-  if (!cuevas.some(c => dist2(x, z, c.x, c.z) < 30 * 30)) cuevas.push({ x, z, ang: Math.atan2(fogata.z - z, fogata.x - x) });
-}
-// La más lejana guarda el rifle y al lobo alfa
-let cuevaLejana = 0;
-cuevas.forEach((c, i) => { if (dist2(c.x, c.z, fogata.x, fogata.z) > dist2(cuevas[cuevaLejana].x, cuevas[cuevaLejana].z, fogata.x, fogata.z)) cuevaLejana = i; });
+// Cada niño está en una cueva más lejana que el anterior: la primera, en la zona del principio; las demás, en las
+// zonas que se abren con los niveles 2, 3 y 4 de la fogata. Para rescatarlos a todos hay que hacer crecer el fuego.
+const FRANJAS_CUEVA = [[45, 82], [101, 107], [126, 132], [151, 157]];
+FRANJAS_CUEVA.forEach(([min, max], k) => {
+  for (let i = 0; i < 3000; i++) {
+    const { x, z } = enFranja(min, max);
+    if (dist2(x, z, fogata.x, fogata.z) < 40 * 40) continue;
+    if (casas.some(c => dist2(x, z, c.x, c.z) < 15 * 15)) continue;
+    if (cuevas.some(c => dist2(x, z, c.x, c.z) < 38 * 38)) continue;
+    cuevas.push({ x, z, ang: Math.atan2(fogata.z - z, fogata.x - x), nivel: k + 1 });
+    return;
+  }
+  const a = k * 1.7 + 0.4, d = (min + max) / 2, x = Math.cos(a) * d, z = Math.sin(a) * d;   // por si no hubo lugar al azar
+  cuevas.push({ x, z, ang: Math.atan2(fogata.z - z, fogata.x - x), nivel: k + 1 });
+});
+// La más lejana guarda el rifle
+const cuevaLejana = cuevas.length - 1;
 const ANCHO_ENTRADA = 0.62;   // mitad de la abertura, en radianes
 function crearCueva(cueva) {
   const { x: cx, z: cz, ang } = cueva, y0 = h(cx, cz);
@@ -978,9 +1076,18 @@ for (let i = 0; i < N_ARBOLES; i++) {
   const a = { x, z, r: 0.45 * s, grupo, vida: 6, sacudir: 0, caida: -1, talado: false };
   arboles.push(a); obstaculos.push(a);
 }
-function lugarLibre(minFogata) {
+for (let i = 0; i < N_ARBOLES_FUERA; i++) {
+  const { x, z } = enFranja(98, MUNDO_MAX - 3);
+  if (enCasa(x, z, 3)) continue;
+  const s = rnd(0.8, 1.4), pino = Math.random() < 0.6;
+  const grupo = crearArbol(scene, x, z, h(x, z), s, pino);
+  const a = { x, z, r: 0.45 * s, grupo, vida: 6, sacudir: 0, caida: -1, talado: false };
+  arboles.push(a); obstaculos.push(a);
+}
+// Sitio libre: dentro de "max" metros del centro y, si se pide, a más de "min" (en la franja de fuera)
+function lugarLibre(minFogata, max = 85, min = 0) {
   for (let i = 0; i < 500; i++) {
-    const x = rnd(-85, 85), z = rnd(-85, 85);
+    const { x, z } = min > 0 ? enFranja(min, max) : { x: rnd(-max, max), z: rnd(-max, max) };
     if (dist2(x, z, fogata.x, fogata.z) < minFogata ** 2 || enCasa(x, z, 1.5)) continue;
     if (obstaculos.some(o => dist2(x, z, o.x, o.z) < (o.r + 2) ** 2)) continue;
     return { x, z };
@@ -1005,8 +1112,8 @@ function lugarLibre(minFogata) {
 const rocas = [];
 {
   const roca = new THREE.DodecahedronGeometry(1, 1);
-  for (let i = 0; i < 45; i++) {
-    const l = lugarLibre(10); if (!l) continue;
+  for (let i = 0; i < 45 + N_ROCAS_FUERA; i++) {
+    const l = i < 45 ? lugarLibre(10) : lugarLibre(10, MUNDO_MAX - 5, 98); if (!l) continue;
     const r = new THREE.Mesh(roca, M.piedra), s = rnd(0.45, 0.95);
     r.scale.set(s * rnd(1, 1.5), s * rnd(0.6, 0.9), s * rnd(1, 1.3));
     r.position.set(l.x, h(l.x, l.z) + s * 0.2, l.z); r.rotation.y = rnd(0, 3);
@@ -1028,6 +1135,7 @@ function ponerCarbon(x, z) {
 }
 for (const c of casas) { ponerCarbon(c.x - 1.6, c.z - 1.6); ponerCarbon(c.x + 1.5, c.z - 0.8); }
 for (let i = 0; i < N_CARBON_SUELTO; i++) { const l = lugarLibre(12); if (l) ponerCarbon(l.x, l.z); }
+for (let i = 0; i < N_CARBON_FUERA; i++) { const l = lugarLibre(12, MUNDO_MAX - 6, 98); if (l) ponerCarbon(l.x, l.z); }
 const N_CARBON_INICIAL = carbones.length;
 
 // Cofres
@@ -1047,10 +1155,11 @@ function crearCofre(x, z, rot = 0, especial = null) {
   const brillo = new THREE.PointLight(0xFFD27A, 0, 3); brillo.position.y = 0.8; grupo.add(brillo);
   sombra(grupo); scene.add(grupo);
   obstaculos.push({ x, z, r: 0.55 });
-  cofres.push({ x, z, bisagra, brillo, abierto: false, angulo: 0, especial });
+  cofres.push({ x, z, grupo, bisagra, brillo, abierto: false, angulo: 0, especial });
 }
 for (const c of casas) if (Math.random() < 0.65) crearCofre(c.x - 1.9, c.z + 1.2, Math.PI / 2);
 for (let i = 0; i < N_COFRES_SUELTOS; i++) { const l = lugarLibre(15); if (l) crearCofre(l.x, l.z, Math.random() * Math.PI * 2); }
+for (let i = 0; i < N_COFRES_FUERA; i++) { const l = lugarLibre(15, MUNDO_MAX - 6, 100); if (l) crearCofre(l.x, l.z, Math.random() * Math.PI * 2); }
 
 // Niños
 const LOOKS_NINOS = [
@@ -1104,12 +1213,14 @@ function crearLobo(x, z, alfa) {
   lobos.push({ x, z, m, alfa, vida: (alfa ? 9 : 4) + Math.floor(dia / 15), golpe: 0, espera: 0, ataque: 0, paso: 0, huye: false });
 }
 function quitarLobo(l) { scene.remove(l.m.grupo); lobos.splice(lobos.indexOf(l), 1); }
-const GUARDIANES_POR_CUEVA = 3;
+// Cuanto más lejos está la cueva, más lobos la vigilan (3, 4, 5 y 6) y más de ellos son alfa (0, 1, 1 y 2)
+const GUARDIANES_POR_CUEVA = [3, 4, 5, 6], ALFAS_POR_CUEVA = [0, 1, 1, 2];
 function crearGuardianes() {
   cuevas.forEach((cueva, i) => {
-    for (let k = 0; k < GUARDIANES_POR_CUEVA; k++) {
-      const a = cueva.ang + (k - (GUARDIANES_POR_CUEVA - 1) / 2) * 0.8, r = R_CUEVA + 4 + rnd(0, 2);
-      crearLobo(cueva.x + Math.cos(a) * r, cueva.z + Math.sin(a) * r, i === cuevaLejana && k === 0);
+    const n = GUARDIANES_POR_CUEVA[i] ?? 3;
+    for (let k = 0; k < n; k++) {
+      const a = cueva.ang + (k - (n - 1) / 2) * 0.62, r = R_CUEVA + 4 + rnd(0, 2);
+      crearLobo(cueva.x + Math.cos(a) * r, cueva.z + Math.sin(a) * r, k < (ALFAS_POR_CUEVA[i] ?? 0));
       const l = lobos[lobos.length - 1];
       l.guardia = true; l.patrulla = a; l.cueva = cueva;
     }
@@ -1267,7 +1378,7 @@ const previa = { x: 0, z: 0, rot: 0, valida: false };
 function lugarValido(tipo, x, z, rot) {
   const d = DEF[tipo], rr = Math.max(d.w, d.d) / 2;
   const prueba = { x, z, rot, w: d.w, d: d.d };
-  if (Math.abs(x) > 92 || Math.abs(z) > 92) return false;
+  if (Math.abs(x) > limiteMundo() - 3 || Math.abs(z) > limiteMundo() - 3) return false;
   if (cercaDeFogata(x, z, rr * 0.7 + 0.4) || enCasa(x, z, rr * 0.6)) return false;
   if (dist2(x, z, mesa.x, mesa.z) < (rr * 0.7 + 1) ** 2) return false;
   for (const o of obstaculos) if (o.r > 0.05 && dentroOBB(prueba, o.x, o.z, o.r * 0.9)) return false;
@@ -1544,7 +1655,7 @@ function actualizarCiervo(t, dt, esNoche, dia) {
     for (let i = 0; i < 12; i++) {
       const a = Math.random() * Math.PI * 2, r = rnd(40, 50);
       const x = pos.x + Math.cos(a) * r, z = pos.z + Math.sin(a) * r;
-      if (Math.abs(x) > 90 || Math.abs(z) > 90) continue;
+      if (Math.abs(x) > limiteMundo() - 5 || Math.abs(z) > limiteMundo() - 5) continue;
       if (!circulo.apagado && dist2(x, z, fogata.x, fogata.z) < (circulo.radio + 12) ** 2) continue;
       Object.assign(ciervo, { activo: true, x, z, miedo: 0, huir: 0, ataque: 1 });
       ciervo.m.grupo.visible = true;
@@ -1594,7 +1705,7 @@ function actualizarCiervo(t, dt, esNoche, dia) {
     const fd = Math.sqrt(dist2(ciervo.x, ciervo.z, fogata.x, fogata.z)), lim = circulo.radio + 3;
     if (fd < lim) { ciervo.x = fogata.x + (ciervo.x - fogata.x) / (fd || 1) * lim; ciervo.z = fogata.z + (ciervo.z - fogata.z) / (fd || 1) * lim; }
   }
-  ciervo.x = Math.max(-94, Math.min(94, ciervo.x)); ciervo.z = Math.max(-94, Math.min(94, ciervo.z));
+  { const L = limiteMundo() - 1; ciervo.x = Math.max(-L, Math.min(L, ciervo.x)); ciervo.z = Math.max(-L, Math.min(L, ciervo.z)); }
 
   // Animación
   const sw = Math.sin(ciervo.paso) * 0.45;
@@ -1743,8 +1854,8 @@ function actualizarHud() {
   $('vidaFill').style.width = (vida / stats.vidaMax * 100).toFixed(0) + '%';
   $('vidaTxt').textContent = Math.ceil(vida);
   $('vidaFill').classList.toggle('baja', vida / stats.vidaMax < 0.3);
-  $('fuegoFill').style.width = (Math.max(0, circulo.objetivo - RADIO_APAGADO) / (RADIO_MAX - RADIO_APAGADO) * 100).toFixed(0) + '%';
-  $('fuegoTxt').textContent = circulo.apagado ? 'apagado' : Math.round(circulo.objetivo) + ' m';
+  $('fuegoFill').style.width = (Math.max(0, circulo.objetivo - RADIO_APAGADO) / (radioMax() - RADIO_APAGADO) * 100).toFixed(0) + '%';
+  $('fuegoTxt').textContent = (circulo.apagado ? 'apagado' : Math.round(circulo.objetivo) + ' m') + ' · nivel ' + fogataNivel.nivel + '/' + NIVEL_MAX;
   $('ninos').textContent = contarRescatados() + '/' + ninos.length;
 }
 
@@ -1946,7 +2057,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 
 function blocked(x, z) {
-  if (Math.abs(x) > 95 || Math.abs(z) > 95) return true;
+  if (Math.abs(x) > limiteMundo() || Math.abs(z) > limiteMundo()) { avisoBorde(); return true; }
   for (const o of obstaculos) if (dist2(x, z, o.x, o.z) < (o.r + 0.5) ** 2) return true;
   if (cercaDeFogata(x, z, 0.4)) return true;
   const R = 0.35;
@@ -2158,7 +2269,7 @@ function actualizarCiclo(dt) {
 
   if (esNoche !== eraNoche) {
     if (esNoche) aviso('Cae la noche ' + dia + '. Quédate cerca del fuego');
-    else { aviso('Amanece. Sobreviviste la noche ' + (dia - 1)); for (let i = 0; i < 6; i++) { const l = lugarLibre(15); if (l) ponerCarbon(l.x, l.z); } }
+    else { aviso('Amanece. Sobreviviste la noche ' + (dia - 1)); for (let i = 0; i < 6; i++) { const l = lugarLibre(15, limiteMundo() - 8); if (l) ponerCarbon(l.x, l.z); } }
     eraNoche = esNoche;
   }
   const restante = esNoche ? TOTAL - ct : CICLO.dia - ct;
@@ -2194,9 +2305,10 @@ function actualizarRecursos(t) {
     if (inv.madera) partes.push(inv.madera + (inv.madera === 1 ? ' madera' : ' maderas'));
     inv.carbon = 0; inv.madera = 0;
     if (circulo.apagado) { circulo.apagado = false; circulo.objetivo = RADIO_APAGADO; fogata.setApagada(false); anillo.visible = true; }
-    circulo.objetivo = Math.min(RADIO_MAX, circulo.objetivo + suma);
+    const subio = sumarCombustible(suma);
+    circulo.objetivo = Math.min(radioMax(), circulo.objetivo + suma);
     MUNDO.fuegoT = Date.now(); cambioMundo();
-    aviso('Echaste ' + partes.join(' y ') + ' al fuego');
+    if (!subio) aviso('Echaste ' + partes.join(' y ') + ' al fuego' + (circulo.objetivo >= radioMax() - 0.01 && fogataNivel.nivel < NIVEL_MAX ? '. Para que crezca más, sigue alimentándola hasta el nivel ' + (fogataNivel.nivel + 1) : ''));
     actualizarInventario(); actualizarHud();
   }
 }
@@ -2280,7 +2392,7 @@ function actualizarLobos(t, dt, esNoche, dia) {
     for (let i = 0; i < 10; i++) {
       const a = Math.random() * Math.PI * 2, r = rnd(30, 45);
       const x = pos.x + Math.cos(a) * r, z = pos.z + Math.sin(a) * r;
-      if (Math.abs(x) > 92 || Math.abs(z) > 92) continue;
+      if (Math.abs(x) > limiteMundo() - 3 || Math.abs(z) > limiteMundo() - 3) continue;
       if (!circulo.apagado && dist2(x, z, fogata.x, fogata.z) < (circulo.radio + 6) ** 2) continue;
       crearLobo(x, z, dia >= 3 && Math.random() < 0.15);
       break;
@@ -2341,7 +2453,7 @@ function actualizarLobos(t, dt, esNoche, dia) {
       const fd = Math.sqrt(dist2(l.x, l.z, a.x, a.z));
       if (fd < 3.5) { l.x = a.x + (l.x - a.x) / (fd || 1) * 3.5; l.z = a.z + (l.z - a.z) / (fd || 1) * 3.5; }
     }
-    l.x = Math.max(-94, Math.min(94, l.x)); l.z = Math.max(-94, Math.min(94, l.z));
+    { const L = l.guardia ? MUNDO_MAX - 1 : limiteMundo() - 1; l.x = Math.max(-L, Math.min(L, l.x)); l.z = Math.max(-L, Math.min(L, l.z)); }
 
     // Trampas
     let murio = false;
@@ -2436,6 +2548,7 @@ function pasoJuego(dt, t) {
   if (ratonAbajo && mouseFijado() && !colocando) atacar();
   // Aviso de "haz clic" cuando el mouse no está fijado (solo en computadora)
   actualizarMultijugador(dt, t);
+  ocultarLejanos(dt);
   const verFijar = tieneMouse && !tieneTactil && !mouseFijado() && !crafteoAbierto && !$('hint').classList.contains('abierta') && $('servidores').hidden;
   $('fijar').style.display = verFijar ? 'block' : 'none';
   if (estado !== 'jugando') return;
@@ -2590,7 +2703,7 @@ function estadoMundo() {
     r: bitsAHex(rocas, r => r.vida <= 0),
     n: bitsAHex(ninos, n => n.estado === 'rescatado'),
     e, d: MUNDO.tumbas.slice(-60),
-    f: [Math.round(circulo.objetivo * 100) / 100, MUNDO.fuegoT],
+    f: [Math.round(circulo.objetivo * 100) / 100, MUNDO.fuegoT, fogataNivel.nivel, Math.round(fogataNivel.total * 10) / 10],
   };
   while (JSON.stringify(w).length > 3200 && (w.d.length || w.e.length)) { if (w.d.length) w.d.shift(); else w.e.shift(); }
   return w;
@@ -2631,16 +2744,23 @@ function aplicarMundo(w) {
     const [id, ti, x10, z10, r100] = it, tipo = IDX_TIPO[ti];
     if (!tipo || MUNDO.tumbas.includes(id) || estructuras.some(x => x.id === id)) continue;
     const x = Number(x10) / 10, z = Number(z10) / 10, rot = Number(r100) / 100;
-    if (!isFinite(x) || !isFinite(z) || Math.abs(x) > 95 || Math.abs(z) > 95) continue;
+    if (!isFinite(x) || !isFinite(z) || Math.abs(x) > MUNDO_MAX || Math.abs(z) > MUNDO_MAX) continue;
     crearEstructura(tipo, x, z, isFinite(rot) ? rot : 0, id);
     nuevas++; cambio = true;
   }
   if (nuevas) aviso(nuevas === 1 ? 'Tu equipo construyó algo' : 'Tu equipo construyó ' + nuevas + ' cosas');
   if (Array.isArray(w.f)) {
+    const nv = Math.floor(Number(w.f[2])), tot = Number(w.f[3]);
+    if (nv > fogataNivel.nivel && nv <= NIVEL_MAX && isFinite(tot)) {
+      fogataNivel.total = Math.max(fogataNivel.total, Math.min(tot, 1e5));
+      ponerNivel(nv);
+      aviso('Tu equipo subió la fogata al nivel ' + nv + '. El bosque se abre hasta ' + limiteMundo() + ' m');
+      cambio = true;
+    } else if (isFinite(tot) && tot > fogataNivel.total) fogataNivel.total = Math.min(tot, 1e5);
     const o = Number(w.f[0]), t = Number(w.f[1]);
     if (isFinite(o) && isFinite(t) && t > MUNDO.fuegoT && t <= Date.now() + 5000) {
       MUNDO.fuegoT = t;
-      circulo.objetivo = Math.min(RADIO_MAX, Math.max(RADIO_APAGADO, o - 0.016 * (Date.now() - t) / 1000));
+      circulo.objetivo = Math.min(radioMax(), Math.max(RADIO_APAGADO, o - 0.016 * (Date.now() - t) / 1000));
       if (circulo.apagado && circulo.objetivo > RADIO_APAGADO + 0.2) { circulo.apagado = false; fogata.setApagada(false); anillo.visible = true; }
       cambio = true;
     }
