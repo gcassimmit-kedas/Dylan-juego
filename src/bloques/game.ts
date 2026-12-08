@@ -325,6 +325,7 @@ function dark(g: Game, x: number, y: number, z: number): boolean {
 }
 
 function trySpawn(g: Game) {
+  if (!isNight(g)) return; // de día no aparece ningún monstruo, en ningún sitio (tampoco en cuevas)
   const targets = g.players.filter((p) => p.alive && !p.away);
   const terror = g.mods.has('terror');
   if (!targets.length) return;
@@ -439,6 +440,8 @@ export function step(g: Game, dt: number) {
   g.spawnT -= dt;
   if (g.spawnT <= 0) { g.spawnT = g.mods.has('terror') ? 1.2 : 2; trySpawn(g); }
   for (const m of g.mobs) stepMob(g, m, dt);
+  // Al amanecer se esfuman todos los monstruos, también los de las cuevas
+  if (!isNight(g)) for (const m of g.mobs) if (m.hp > 0) { m.hp = 0; g.events.push({ kind: 'vanish', x: m.body.x, y: m.body.y, z: m.body.z, near: false }); }
   // Se van los muertos y los que se quedan muy lejos de todos
   g.mobs = g.mobs.filter((m) => m.hp > 0 && g.players.some((p) => Math.hypot(p.body.x - m.body.x, p.body.z - m.body.z) < 48));
   for (const a of g.arrows) {

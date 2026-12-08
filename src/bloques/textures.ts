@@ -27,8 +27,9 @@ type Painter = (x: number, y: number, r: () => number) => Px;
 const PAINT: Record<TexName, Painter> = {
   grass: (_x, _y, r) => {
     const v = r();
-    const base: RGB = v < 0.15 ? [70, 112, 44] : v < 0.6 ? [82, 126, 50] : v < 0.9 ? [94, 138, 56] : [112, 154, 66];
-    return { c: shade(base, 0.92 + r() * 0.12), h: v };
+    // Tonos cercanos entre sí: de lejos el césped se ve liso, sin el "ruido" de píxeles muy distintos
+    const base: RGB = v < 0.15 ? [76, 118, 46] : v < 0.6 ? [83, 127, 50] : v < 0.9 ? [90, 134, 54] : [101, 145, 60];
+    return { c: shade(base, 0.95 + r() * 0.07), h: v };
   },
   grassSide: (_x, y, r) => {
     const edge = 3 + Math.floor(r() * 3);
@@ -37,8 +38,8 @@ const PAINT: Record<TexName, Painter> = {
   },
   dirt: (_x, _y, r) => {
     const v = r();
-    const base: RGB = v < 0.2 ? [104, 74, 50] : v < 0.75 ? [122, 88, 60] : v < 0.95 ? [138, 102, 70] : [92, 92, 92];
-    return { c: shade(base, 0.92 + r() * 0.12), h: v * 0.8 };
+    const base: RGB = v < 0.2 ? [110, 78, 53] : v < 0.75 ? [122, 88, 60] : v < 0.95 ? [133, 98, 67] : [104, 98, 92];
+    return { c: shade(base, 0.95 + r() * 0.07), h: v * 0.8 };
   },
   stone: (x, y, r) => {
     const v = r();

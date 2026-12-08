@@ -285,7 +285,7 @@ addEventListener('keydown', (e) => {
   if (n >= 1 && n <= 9) chooseSlot(n - 1);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => { keys.clear(); mouse.down = false; });
+addEventListener('blur', () => { keys.clear(); releaseTouches(); });
 addEventListener('wheel', (e) => { if (playing && !inMenu()) chooseSlot((me.sel + (e.deltaY > 0 ? 1 : HOTBAR - 1)) % HOTBAR); }, { passive: true });
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -297,11 +297,14 @@ canvas.addEventListener('pointerdown', (e) => {
     if (e.button === 2) doPlace();
     return;
   }
-  if (e.clientX < innerWidth * 0.42 && !moveStick) {
+  // Un dedo nuevo siempre manda: si el sistema se "tragó" el levantar de un dedo anterior (aviso, gesto del
+  // sistema, llamada), ese dedo viejo ya no puede dejar la mirada o el joystick bloqueados.
+  if (e.clientX < innerWidth * 0.42) {
     moveStick = { id: e.pointerId, ox: e.clientX, oy: e.clientY, dx: 0, dy: 0 };
     stickEl.style.left = `${e.clientX}px`; stickEl.style.top = `${e.clientY}px`;
+    (stickEl.firstElementChild as HTMLElement).style.transform = '';
     stickEl.classList.add('on');
-  } else if (lookId === null) { lookId = e.pointerId; lookX = e.clientX; lookY = e.clientY; }
+  } else { lookId = e.pointerId; lookX = e.clientX; lookY = e.clientY; }
   try { canvas.setPointerCapture(e.pointerId); } catch { /* puntero ya liberado */ }
 });
 canvas.addEventListener('pointermove', (e) => {
@@ -333,6 +336,10 @@ function endPointer(e: PointerEvent) {
 }
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('lostpointercapture', endPointer);
+// Red de seguridad: sin ningún dedo en la pantalla no puede quedar nada pulsado
+for (const ev of ['touchend', 'touchcancel'] as const)
+  addEventListener(ev, (e) => { if (e.touches.length === 0) releaseTouches(); }, { passive: true });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 breakBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); unlock(); breakTouch = e.pointerId; breakBtn.classList.add('on'); try { breakBtn.setPointerCapture(e.pointerId); } catch { /* */ } });
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
@@ -663,10 +670,15 @@ function setViewModel(item: number | null) {
   if (viewItem === item && viewLook === myLook) return;
   viewItem = item; viewLook = myLook;
   viewArm.clear();
-  const skin = (makePerson(myLook).armR.children[0] as THREE.Mesh).material as THREE.Material;
+  const person = makePerson(myLook);
+  const skin = (person.armR.children[0] as THREE.Mesh).material as THREE.Material;
+  // Brazo: mano y antebrazo de piel, y la manga de la camiseta detrás (como en el personaje)
   const arm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.4), skin);
   arm.position.set(0, 0, 0.16);
   viewArm.add(arm);
+  const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.108, 0.108, 0.2), person.mats[3]);
+  sleeve.position.set(0, 0, 0.29);
+  viewArm.add(sleeve);
   if (item !== null) {
     const m = itemModel(item, atlas);
     const isBlock = ITEMS.get(item)?.block !== undefined;

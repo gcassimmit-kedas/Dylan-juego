@@ -329,3 +329,36 @@ test('no se puede usar un horno desde lejos (lo comprueba el servidor)', () => {
   p.body.x = 40;
   assert.equal(boxMove(g, 'p1', 22, 11, 20, 'put', p.inv.findIndex((s) => s?.id === B.Hierro)), false);
 });
+
+/** Una cueva grande y oscura (techo de piedra) alrededor del jugador, con azar de verdad para los monstruos. */
+function caveGame(time: number) {
+  const { g, p } = flatGame();
+  let s = 7; g.rand = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let x = 0; x < W; x++) for (let z = 0; z < W; z++) g.world.set(x, 14, z, B.Piedra);
+  g.time = time; g.spawnT = 0;
+  return { g, p };
+}
+test('de noche aparecen monstruos en la cueva (control)', () => {
+  const { g } = caveGame(DAY_SECONDS * 0.6);
+  let visto = false;
+  for (let i = 0; i < 20 * 20 && !visto; i++) { step(g, 1 / 20); visto = g.mobs.length > 0; }
+  assert.ok(visto);
+});
+test('de día no aparece ningún monstruo, ni siquiera a oscuras en una cueva', () => {
+  const { g } = caveGame(DAY_SECONDS * 0.1);
+  let visto = false;
+  for (let i = 0; i < 20 * 60; i++) { step(g, 1 / 20); if (g.mobs.length) visto = true; } // un minuto
+  assert.ok(!isNight(g));
+  assert.equal(visto, false);
+});
+
+test('al amanecer desaparecen los monstruos que quedaban', () => {
+  const { g } = flatGame();
+  g.time = DAY_SECONDS * 0.97; // final de la noche
+  assert.ok(isNight(g));
+  g.mobs.push({ id: 960, kind: 'zombi', body: { x: 30.5, y: 11, z: 30.5, vx: 0, vy: 0, vz: 0, onGround: true, fallFrom: 11 }, yaw: 0, hp: 20, cd: 99, flash: 0, wanderT: 0, wx: 0, wz: 0, burn: 0 });
+  g.mobs.push({ id: 961, kind: 'arana', body: { x: 26.5, y: 11, z: 30.5, vx: 0, vy: 0, vz: 0, onGround: true, fallFrom: 11 }, yaw: 0, hp: 16, cd: 99, flash: 0, wanderT: 0, wx: 0, wz: 0, burn: 0 });
+  for (let i = 0; i < 20 * Math.ceil(DAY_SECONDS * 0.03 + 1); i++) step(g, 1 / 20);
+  assert.ok(!isNight(g));
+  assert.equal(g.mobs.length, 0);
+});
