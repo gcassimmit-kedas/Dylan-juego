@@ -8,11 +8,31 @@ export const B = {
   Aire: 0, Hierba: 1, Tierra: 2, Piedra: 3, Adoquin: 4, Tronco: 5, Hojas: 6, Tablas: 7, Arena: 8, Grava: 9,
   Carbon: 10, Hierro: 11, Oro: 12, Diamante: 13, RocaBase: 14, Mesa: 15, Antorcha: 16, Horno: 17, Cofre: 18, HornoEncendido: 19,
   Esmeralda: 20, Nieve: 21, PiedraNevada: 22,
+  Vidrio: 23, Ladrillos: 24, LadrillosPiedra: 25, Arenisca: 26, AreniscaLisa: 27, AreniscaCincelada: 28, Farol: 29,
+  BloqueHierro: 30, BloqueOro: 31, BloqueDiamante: 32, BloqueEsmeralda: 33, BloqueCarbon: 34, Arcilla: 35, Terracota: 36,
+  Rosa: 37, DienteLeon: 38, Aciano: 39,
+  /** Familias de 16 colores (en el orden de COLORES): lana 40-55, terracota teñida 56-71, vidrio teñido 72-87. */
+  Lana: 40, TerracotaColor: 56, VidrioColor: 72,
+  PiedraLisa: 88, LadrillosAgrietados: 89, LadrillosCincelados: 90, BloqueHueso: 91,
 } as const;
+/** Los 16 colores de lanas, tintes, terracota y vidrio (el índice se suma al primer bloque de cada familia). */
+export const COLORES: { name: string; rgb: [number, number, number] }[] = [
+  { name: 'blanco', rgb: [233, 236, 236] }, { name: 'naranja', rgb: [240, 118, 19] }, { name: 'magenta', rgb: [189, 68, 179] },
+  { name: 'azul claro', rgb: [58, 175, 217] }, { name: 'amarillo', rgb: [248, 197, 39] }, { name: 'lima', rgb: [112, 185, 25] },
+  { name: 'rosa', rgb: [237, 141, 172] }, { name: 'gris', rgb: [62, 68, 71] }, { name: 'gris claro', rgb: [142, 142, 134] },
+  { name: 'cian', rgb: [21, 137, 145] }, { name: 'morado', rgb: [121, 42, 172] }, { name: 'azul', rgb: [53, 57, 157] },
+  { name: 'marrón', rgb: [114, 71, 40] }, { name: 'verde', rgb: [84, 109, 27] }, { name: 'rojo', rgb: [161, 39, 34] }, { name: 'negro', rgb: [20, 21, 25] },
+];
+/** Nombre en femenino para lana y terracota ("lana roja"), en masculino para vidrio ("vidrio rojo"). */
+export const colorF = (i: number) => COLORES[i].name.replace(/o$/, 'a').replace(/^marrón$/, 'marrón').replace('azul clara', 'azul claro').replace('gris clara', 'gris claro');
 export type Tex =
   | 'grass' | 'grassSide' | 'dirt' | 'stone' | 'cobble' | 'planks' | 'log' | 'logTop' | 'leaves' | 'sand' | 'gravel'
   | 'oreCoal' | 'oreIron' | 'oreGold' | 'oreDiamond' | 'bedrock' | 'tableTop' | 'tableSide' | 'torch' | 'furnace' | 'furnaceTop'
-  | 'furnaceOn' | 'chest' | 'chestTop' | 'oreEmerald' | 'snow' | 'snowSide';
+  | 'furnaceOn' | 'chest' | 'chestTop' | 'oreEmerald' | 'snow' | 'snowSide'
+  | 'glass' | 'brick' | 'stoneBricks' | 'sandstone' | 'sandstoneTop' | 'sandstoneSmooth' | 'sandstoneCarved' | 'lantern'
+  | 'metal' | 'gold' | 'blockDiamond' | 'blockEmerald' | 'blockCoal' | 'clay' | 'terracotta' | 'flowerRed' | 'flowerYellow' | 'flowerBlue'
+  | 'smoothStone' | 'crackedBricks' | 'carvedBricks' | 'boneSide' | 'boneTop'
+  | `wool${number}` | `terra${number}` | `glassC${number}`;
 /** Herramienta que va mejor para cada bloque. */
 export type ToolKind = 'pico' | 'hacha' | 'pala' | null;
 
@@ -32,6 +52,8 @@ export interface BlockDef {
   see: boolean;
   /** Luz que da (antorcha). */
   light?: number;
+  /** Se dibuja como dos planos cruzados (antorcha, flores) en vez de como cubo. */
+  cross?: boolean;
 }
 const D = (name: string, hardness: number, tool: ToolKind, tex: Tex | [Tex, Tex, Tex], o: Partial<BlockDef> = {}): BlockDef =>
   ({ name, hardness, tool, needs: 0, tex: typeof tex === 'string' ? [tex, tex, tex] : tex, solid: true, see: false, ...o });
@@ -53,13 +75,37 @@ export const BLOCKS: BlockDef[] = [
   D('Mineral de diamante', 3, 'pico', 'oreDiamond', { needs: 3, drop: 104 }), // suelta un diamante
   D('Roca base', Infinity, null, 'bedrock'),
   D('Mesa de crafteo', 2.5, 'hacha', ['tableTop', 'tableSide', 'planks']),
-  D('Antorcha', 0, null, 'torch', { solid: false, see: true, light: 1 }),
+  D('Antorcha', 0, null, 'torch', { solid: false, see: true, light: 1, cross: true }),
   D('Horno', 3.5, 'pico', ['furnaceTop', 'furnace', 'furnaceTop'], { needs: 1 }),
   D('Cofre', 2.5, 'hacha', ['chestTop', 'chest', 'chestTop']),
   D('Horno encendido', 3.5, 'pico', ['furnaceTop', 'furnaceOn', 'furnaceTop'], { needs: 1, drop: 17, light: 0.8 }),
   D('Mineral de esmeralda', 3, 'pico', 'oreEmerald', { needs: 3, drop: 108 }), // suelta una esmeralda
   D('Nieve', 0.2, 'pala', 'snow'),
   D('Piedra nevada', 1.5, 'pico', ['snow', 'snowSide', 'stone'], { needs: 1, drop: B.Adoquin }),
+  D('Vidrio', 0.3, null, 'glass', { see: true, drop: null }),
+  D('Ladrillos', 2, 'pico', 'brick', { needs: 1 }),
+  D('Ladrillos de piedra', 1.5, 'pico', 'stoneBricks', { needs: 1 }),
+  D('Arenisca', 0.8, 'pico', ['sandstoneTop', 'sandstone', 'sandstoneTop'], { needs: 1 }),
+  D('Arenisca lisa', 0.8, 'pico', 'sandstoneSmooth', { needs: 1 }),
+  D('Arenisca cincelada', 0.8, 'pico', ['sandstoneTop', 'sandstoneCarved', 'sandstoneTop'], { needs: 1 }),
+  D('Farol', 1, 'pico', 'lantern', { light: 1 }),
+  D('Bloque de hierro', 5, 'pico', 'metal', { needs: 2 }),
+  D('Bloque de oro', 3, 'pico', 'gold', { needs: 3 }),
+  D('Bloque de diamante', 5, 'pico', 'blockDiamond', { needs: 3 }),
+  D('Bloque de esmeralda', 5, 'pico', 'blockEmerald', { needs: 3 }),
+  D('Bloque de carbón', 5, 'pico', 'blockCoal', { needs: 1 }),
+  D('Arcilla', 0.6, 'pala', 'clay'),
+  D('Terracota', 1.25, 'pico', 'terracotta', { needs: 1 }),
+  D('Rosa', 0, null, 'flowerRed', { solid: false, see: true, cross: true }),
+  D('Diente de león', 0, null, 'flowerYellow', { solid: false, see: true, cross: true }),
+  D('Aciano', 0, null, 'flowerBlue', { solid: false, see: true, cross: true }),
+  ...COLORES.map((_, i) => D(`Lana ${colorF(i)}`, 0.8, null, `wool${i}`)),
+  ...COLORES.map((_, i) => D(`Terracota ${colorF(i)}`, 1.25, 'pico', `terra${i}`, { needs: 1 })),
+  ...COLORES.map((c, i) => D(`Vidrio ${c.name}`, 0.3, null, `glassC${i}`, { see: true, drop: null })),
+  D('Piedra lisa', 2, 'pico', 'smoothStone', { needs: 1 }),
+  D('Ladrillos de piedra agrietados', 1.5, 'pico', 'crackedBricks', { needs: 1 }),
+  D('Ladrillos de piedra cincelados', 1.5, 'pico', 'carvedBricks', { needs: 1 }),
+  D('Bloque de hueso', 2, 'pico', ['boneTop', 'boneSide', 'boneTop'], { needs: 1 }),
 ];
 /** Bloques que se usan (se abren) en vez de colocar algo encima. */
 export const USABLE = new Set<number>([B.Mesa, B.Horno, B.HornoEncendido, B.Cofre]);
@@ -180,6 +226,21 @@ export function generateChunk(seed: number, cx: number, cz: number): Uint8Array 
       }
       break;
     }
+  }
+  // Arcilla: manchas bajo la arena y la tierra, cerca de la superficie
+  for (let lx = 0; lx < CHUNK; lx++) for (let lz = 0; lz < CHUNK; lz++) {
+    const x = x0 + lx, z = z0 + lz, h = heights[lx * CHUNK + lz];
+    if (noise2(x / 11, z / 11, seed + 71) < 0.8) continue;
+    for (let y = h - 4; y < h - 1; y++) if (y > 3 && (c[idx(lx, y, lz)] === B.Tierra || c[idx(lx, y, lz)] === B.Arena)) c[idx(lx, y, lz)] = B.Arcilla;
+  }
+  // Flores sobre la hierba (en manchas): rosas, dientes de león y acianos
+  for (let lx = 0; lx < CHUNK; lx++) for (let lz = 0; lz < CHUNK; lz++) {
+    const x = x0 + lx, z = z0 + lz, h = heights[lx * CHUNK + lz];
+    if (h + 1 >= H || c[idx(lx, h, lz)] !== B.Hierba || c[idx(lx, h + 1, lz)] !== B.Aire) continue;
+    const patch = noise2(x / 7, z / 7, seed + 83);
+    if (patch < 0.7 || hash3(x, 3, z, seed + 87) > 0.25) continue;
+    const kind = noise2(x / 23, z / 23, seed + 89);
+    c[idx(lx, h + 1, lz)] = kind < 0.4 ? B.Rosa : kind < 0.7 ? B.DienteLeon : B.Aciano;
   }
   // Árboles (también los que nacen en el trozo de al lado y meten hojas en este)
   for (let x = x0 - 3; x < x0 + CHUNK + 3; x++) for (let z = z0 - 3; z < z0 + CHUNK + 3; z++) {
@@ -335,12 +396,15 @@ export const bodyBlocked = blocked;
  * Mueve un cuerpo: `wishX/wishZ` es la velocidad horizontal deseada (bloques/s), `jump` salta si está en el suelo.
  * Cada eje se resuelve por separado para deslizar por las paredes. Devuelve los bloques de caída al aterrizar.
  */
-export function moveBody(wd: World, b: Body, wishX: number, wishZ: number, jump: boolean, dt: number, hw = 0.3, h = 1.8, jumpSpeed = JUMP_SPEED): number {
+export function moveBody(wd: World, b: Body, wishX: number, wishZ: number, jump: boolean, dt: number, hw = 0.3, h = 1.8, jumpSpeed = JUMP_SPEED, flyVy: number | null = null): number {
   // Aceleración horizontal rápida en el suelo, más lenta en el aire
-  const k = Math.min(1, dt * (b.onGround ? 20 : 6));
+  const k = Math.min(1, dt * (b.onGround || flyVy !== null ? 20 : 6));
   b.vx += (wishX - b.vx) * k; b.vz += (wishZ - b.vz) * k;
-  if (jump && b.onGround) { b.vy = jumpSpeed; b.onGround = false; }
-  b.vy = Math.max(-40, b.vy - GRAVITY * dt);
+  if (flyVy !== null) { b.vy = flyVy; b.fallFrom = b.y; } // volando: sin gravedad ni daño al caer
+  else {
+    if (jump && b.onGround) { b.vy = jumpSpeed; b.onGround = false; }
+    b.vy = Math.max(-40, b.vy - GRAVITY * dt);
+  }
   let landed = 0;
   const steps = Math.max(1, Math.ceil(Math.max(Math.abs(b.vx), Math.abs(b.vy), Math.abs(b.vz)) * dt / 0.25));
   const sdt = dt / steps;

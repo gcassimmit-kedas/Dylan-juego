@@ -103,6 +103,8 @@ export interface Person {
   root: THREE.Group; body: THREE.Group; head: THREE.Group; armL: THREE.Group; armR: THREE.Group; legL: THREE.Group; legR: THREE.Group;
   hand: THREE.Group; mats: THREE.MeshStandardMaterial[]; walk: number; swing: number; px: number; pz: number; held: WeaponId | null;
   label: THREE.Sprite | null; labelText: string;
+  /** Ancho del personaje (para ajustar la armadura) y qué armadura lleva puesta. */
+  wide?: number; armorKey?: string;
 }
 
 export function makePerson(character: CharacterId | Look): Person {
@@ -127,7 +129,7 @@ export function makePerson(character: CharacterId | Look): Person {
   const head = joint(0, 1.5, 0, body);
   mesh(box(0.5, 0.5, 0.5), [side, side, top, skin, face, side], 0, 0.26, 0, head);
   if (l.curly) for (let i = 0; i < 9; i++) mesh(box(0.14, 0.12, 0.14), hair, ((i % 3) - 1) * 0.17, 0.55, (Math.floor(i / 3) - 1.2) * 0.17, head);
-  return { root, body, head, armL, armR, legL, legR, hand, mats: [skin, face, shirt, shirtPlain, pants], walk: 0, swing: 0, px: 0, pz: 0, held: null, label: null, labelText: '' };
+  return { root, body, head, armL, armR, legL, legR, hand, mats: [skin, face, shirt, shirtPlain, pants], walk: 0, swing: 0, px: 0, pz: 0, held: null, label: null, labelText: '', wide: W };
 }
 
 /** Animación: andar (brazos y piernas), respirar, golpear y caer. */
@@ -372,4 +374,91 @@ export function animateSpider(s: Spider, speed: number, dt: number, hit: boolean
   const k = Math.min(1, speed / 3);
   s.legs.forEach((l, i) => { l.rotation.y = reduceMotion ? 0 : Math.sin(s.walk + i * 1.6) * 0.45 * k; });
   for (const m of s.mats) m.emissive.setRGB(hit ? 0.8 : 0, hit ? 0.1 : 0, hit ? 0.1 : 0);
+}
+
+// ---------- Armadura puesta ----------
+
+/** Colores de cada material de armadura: cuero, hierro, oro, diamante. */
+const ARMOR_TINT = [0x8c5834, 0xd2d4d8, 0xf6cc3a, 0x5ae6dc];
+/**
+ * Viste al personaje con su armadura. `pieces`: [casco, peto, perneras, botas], cada uno con su material (0 a 3) o -1.
+ * Solo rehace las piezas si ha cambiado algo. Cada pieza cuelga de la parte del cuerpo que cubre, para moverse con ella.
+ */
+export function dressArmor(p: Person, pieces: number[]) {
+  const key = pieces.join(',');
+  if (p.armorKey === key) return;
+  p.armorKey = key;
+  for (const part of [p.body, p.head, p.armL, p.armR, p.legL, p.legR])
+    for (const c of [...part.children]) if (c.userData.armor) { part.remove(c); (c as THREE.Mesh).geometry.dispose(); }
+  const W = p.wide ?? 1;
+  const matOf = (m: number) => std({ color: ARMOR_TINT[m], roughness: m === 0 ? 0.9 : 0.35, metalness: m === 0 ? 0 : 0.6 });
+  const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D) => { mesh(geo, m, x, y, z, parent).userData.armor = true; };
+  const [casco, peto, perneras, botas] = pieces;
+  if (casco >= 0) add(box(0.56, 0.3, 0.56), matOf(casco), 0, 0.42, 0, p.head);
+  if (peto >= 0) {
+    const m = matOf(peto);
+    add(box(0.58 * W, 0.62, 0.34 * Math.min(W, 1.1)), m, 0, 1.18, 0, p.body);
+    for (const arm of [p.armL, p.armR]) add(box(0.27, 0.3, 0.27), m, 0, -0.1, 0, arm);
+  }
+  if (perneras >= 0) { const m = matOf(perneras); for (const leg of [p.legL, p.legR]) add(box(0.28 * W, 0.5, 0.3), m, 0, -0.26, 0, leg); }
+  if (botas >= 0) { const m = matOf(botas); for (const leg of [p.legL, p.legR]) add(box(0.3 * W, 0.2, 0.36), m, 0, -0.68, 0.03, leg); }
+}
+
+// ---------- Animales ----------
+
+export type AnimalKind = 'cerdo' | 'vaca' | 'gallina' | 'oveja';
+export interface Animal { root: THREE.Group; body: THREE.Group; head: THREE.Group; legs: THREE.Group[]; walk: number; mats: THREE.MeshStandardMaterial[] }
+/** Animales hechos con cubos, mirando hacia +z (como los demás seres). */
+export function makeAnimal(kind: AnimalKind): Animal {
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
+  const legs: THREE.Group[] = [];
+  const mats: THREE.MeshStandardMaterial[] = [];
+  const m = (o: THREE.MeshStandardMaterialParameters) => { const x = std(o); mats.push(x); return x; };
+  const eye = std({ color: 0x141414 });
+  let head: THREE.Group;
+  if (kind === 'gallina') {
+    const white = m({ color: 0xf4f4ee }), yellow = m({ color: 0xf0b030 }), red = m({ color: 0xd8282a });
+    mesh(box(0.38, 0.36, 0.5), white, 0, 0.5, 0, body);
+    for (const s of [-1, 1]) mesh(box(0.06, 0.24, 0.34), white, s * 0.22, 0.52, 0, body); // alas
+    head = joint(0, 0.66, 0.22, body);
+    mesh(box(0.26, 0.32, 0.22), white, 0, 0.12, 0.04, head);
+    mesh(box(0.12, 0.08, 0.12), yellow, 0, 0.12, 0.2, head);
+    mesh(box(0.08, 0.12, 0.06), red, 0, 0.02, 0.18, head);
+    for (const s of [-1, 1]) mesh(box(0.04, 0.04, 0.02), eye, s * 0.09, 0.2, 0.15, head);
+    for (const s of [-1, 1]) { const l = joint(s * 0.1, 0.32, 0, body); mesh(box(0.05, 0.32, 0.05), yellow, 0, -0.16, 0, l); mesh(box(0.14, 0.03, 0.16), yellow, 0, -0.31, 0.04, l); legs.push(l); }
+    return { root, body, head, legs, walk: 0, mats };
+  }
+  const dims = kind === 'cerdo' ? { w: 0.62, h: 0.5, d: 0.95, leg: 0.36, y: 0.62 } : kind === 'vaca' ? { w: 0.72, h: 0.62, d: 1.15, leg: 0.6, y: 0.95 } : { w: 0.72, h: 0.62, d: 1.0, leg: 0.5, y: 0.82 };
+  let skin: THREE.MeshStandardMaterial, legMat: THREE.MeshStandardMaterial, headMat: THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[];
+  if (kind === 'cerdo') {
+    skin = m({ color: 0xf2a8a6 }); legMat = skin; headMat = skin;
+  } else if (kind === 'vaca') {
+    const spots = pixelTex(8, 8, (g) => { g.fillStyle = '#f2f0ea'; g.fillRect(0, 0, 8, 8); g.fillStyle = '#2a2420'; for (const [x, y, w, h] of [[0, 0, 3, 2], [5, 1, 3, 3], [2, 5, 3, 3], [0, 4, 1, 2]]) g.fillRect(x, y, w, h); });
+    skin = m({ map: spots }); legMat = m({ color: 0x2a2420 }); headMat = skin;
+  } else {
+    const wool = pixelTex(8, 8, (g) => { g.fillStyle = '#ecebe4'; g.fillRect(0, 0, 8, 8); g.fillStyle = '#d8d6ce'; for (let i = 0; i < 10; i++) g.fillRect((i * 5) % 8, (i * 3) % 8, 1, 1); });
+    skin = m({ map: wool }); legMat = m({ color: 0x8a8278 }); headMat = m({ color: 0x8a8278 });
+  }
+  mesh(box(dims.w, dims.h, dims.d), skin, 0, dims.y, 0, body);
+  head = joint(0, dims.y + 0.12, dims.d / 2, body);
+  const hs = kind === 'vaca' ? 0.48 : kind === 'oveja' ? 0.4 : 0.46;
+  mesh(box(hs, hs, hs * 0.85), headMat, 0, 0, hs * 0.35, head);
+  for (const s of [-1, 1]) mesh(box(0.06, 0.06, 0.02), eye, s * hs * 0.28, hs * 0.12, hs * 0.78, head);
+  if (kind === 'cerdo') mesh(box(0.22, 0.14, 0.06), m({ color: 0xe08a8a }), 0, -0.06, hs * 0.8, head);
+  if (kind === 'vaca') { for (const s of [-1, 1]) mesh(box(0.06, 0.14, 0.06), m({ color: 0xe6dcc0 }), s * 0.2, hs * 0.55, hs * 0.3, head); mesh(box(0.3, 0.16, 0.08), m({ color: 0xe8a8a0 }), 0, -0.12, hs * 0.8, head); }
+  if (kind === 'oveja') mesh(box(hs * 1.1, hs * 0.5, hs * 0.6), skin, 0, hs * 0.45, hs * 0.2, head); // lana en la cabeza
+  for (const [x, z] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
+    const l = joint(x * (dims.w / 2 - 0.12), dims.y - dims.h / 2, z * (dims.d / 2 - 0.14), body);
+    mesh(box(0.2, dims.leg, 0.2), legMat, 0, -dims.leg / 2, 0, l);
+    legs.push(l);
+  }
+  return { root, body, head, legs, walk: 0, mats };
+}
+export function animateAnimal(a: Animal, speed: number, dt: number, t: number, hit: boolean, reduceMotion: boolean) {
+  a.walk += dt * (4 + speed * 3);
+  const k = Math.min(1, speed / 2), sw = reduceMotion ? 0 : Math.sin(a.walk) * 0.6 * k;
+  a.legs.forEach((l, i) => { l.rotation.x = (i % 2 === (i < 2 ? 0 : 1) ? sw : -sw); });
+  // Quieto, a veces agacha la cabeza a pastar
+  a.head.rotation.x = reduceMotion || k > 0.2 ? 0 : Math.max(0, Math.sin(t * 0.7 + a.legs.length) * 0.9 - 0.3);
+  for (const m of a.mats) m.emissive.setRGB(hit ? 0.7 : 0, 0, 0);
 }

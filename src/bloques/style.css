@@ -87,8 +87,46 @@ body.playing #crosshair, body.playing #bottom { visibility: visible; }
 .touch-btn.jump { right: calc(env(safe-area-inset-right) + 34px); bottom: calc(env(safe-area-inset-bottom) + 222px); width: 64px; height: 64px; background: rgba(244, 241, 228, 0.78); }
 .touch-btn.place .ic, .touch-btn.jump .ic { width: 30px; height: 30px; }
 .touch-btn:active { transform: scale(0.94); }
+.touch-btn.fly { right: calc(env(safe-area-inset-right) + 110px); bottom: calc(env(safe-area-inset-bottom) + 222px); width: 56px; height: 56px; background: rgba(244, 241, 228, 0.6); }
+.touch-btn.fly[aria-pressed="true"] { background: var(--accent); }
+.touch-btn.down { right: calc(env(safe-area-inset-right) + 34px); bottom: calc(env(safe-area-inset-bottom) + 292px); width: 56px; height: 56px; background: rgba(244, 241, 228, 0.78); }
+.touch-btn.fly .ic, .touch-btn.down .ic { width: 26px; height: 26px; }
+.touch-btn[hidden] { display: none !important; }
 
 /* Inventario y crafteo */
+.inv-left { min-width: 0; }
+.inv-top { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 12px; flex-wrap: wrap; }
+.armor-col { display: grid; grid-template-rows: repeat(4, 42px); gap: 3px; }
+.armor-col .slot { width: 42px; height: 42px; }
+.armor-col .slot .ghost-ic { opacity: 0.22; filter: grayscale(1); }
+.portrait-box { width: 96px; height: 177px; background: radial-gradient(ellipse at 50% 40%, rgba(255, 200, 61, 0.12), rgba(0, 0, 0, 0.3)); border: 1px solid var(--line);
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); display: flex; align-items: center; justify-content: center; }
+.portrait-box img { width: 100%; height: 100%; object-fit: contain; }
+.craft-area { display: flex; flex-direction: column; gap: 6px; }
+.craft-row { display: flex; align-items: center; gap: 10px; }
+.craft-grid { display: grid; grid-template-columns: repeat(2, 42px); gap: 3px; }
+.craft-grid.big { grid-template-columns: repeat(3, 42px); }
+.craft-grid .slot { width: 42px; height: 42px; }
+.craft-arrow .ic { width: 26px; height: 26px; color: var(--accent); }
+.slot.out { width: 54px; height: 54px; border-color: rgba(255, 200, 61, 0.55); }
+.slot.out img { width: 34px; height: 34px; }
+.slot.out.ready { background: rgba(255, 200, 61, 0.18); box-shadow: 0 0 0 2px rgba(255, 200, 61, 0.35) inset; }
+.mini { align-self: flex-start; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); color: var(--text); padding: 6px 10px; cursor: pointer;
+  font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.8rem; display: inline-flex; align-items: center; gap: 6px;
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px); }
+.mini .ic { width: 16px; height: 16px; }
+.mini:disabled { opacity: 0.45; cursor: default; }
+.mini.danger { margin-top: 8px; color: var(--danger); }
+.mini[hidden] { display: none; }
+.inv-book { min-width: 0; }
+.inv-book h3 { display: flex; align-items: center; gap: 6px; }
+.inv-book h3 .ic { width: 16px; height: 16px; }
+.book-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.book-tabs button { border: 1px solid var(--line); background: rgba(0, 0, 0, 0.22); color: var(--muted); padding: 5px 9px; cursor: pointer;
+  font-family: var(--display); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.book-tabs button[aria-selected="true"] { background: var(--accent); color: #241a00; border-color: var(--accent); }
+.creative-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 3px; }
+.creative-grid .slot { width: 100%; aspect-ratio: 1; height: auto; }
 .inv-panel { width: min(100%, 860px); max-height: 100%; display: flex; flex-direction: column; }
 .inv-panel .head { display: flex; justify-content: space-between; align-items: flex-start; padding: 16px 20px 8px; }
 .inv-panel h2 { margin: 2px 0 0; font-size: 1.8rem; }
@@ -101,6 +139,7 @@ body.playing #crosshair, body.playing #bottom { visibility: visible; }
 .stations { margin: 0 0 8px; color: var(--muted); font-size: 0.85rem; }
 .stations b { color: var(--ok); }
 #recipes { display: flex; flex-direction: column; gap: 6px; }
+#recipes.grid { display: block; }
 .recipe { display: grid; grid-template-columns: 40px 1fr auto; gap: 10px; align-items: center; background: rgba(0, 0, 0, 0.22); border: 1px solid var(--line); padding: 6px 8px; }
 .recipe img { width: 32px; height: 32px; image-rendering: pixelated; }
 .recipe .t { font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
@@ -131,6 +170,12 @@ body.playing #crosshair, body.playing #bottom { visibility: visible; }
   .slot-grid .slot { width: auto; height: auto; aspect-ratio: 1; }
 }
 @media (max-width: 560px) {
+  .portrait-box { width: 72px; height: 132px; }
+  .craft-grid .slot, .armor-col .slot { width: 36px; height: 36px; }
+  .craft-grid { grid-template-columns: repeat(2, 36px); }
+  .craft-grid.big { grid-template-columns: repeat(3, 36px); }
+  .armor-col { grid-template-rows: repeat(4, 36px); }
+  .inv-top { gap: 10px; }
   .slot { width: 36px; height: 36px; }
   .slot img { width: 24px; height: 24px; }
   #hearts .h, #hearts .h .ic { width: 16px; height: 16px; }
@@ -139,6 +184,8 @@ body.playing #crosshair, body.playing #bottom { visibility: visible; }
   .touch-btn.break { width: 74px; height: 74px; bottom: calc(env(safe-area-inset-bottom) + 70px); }
   .touch-btn.place { width: 54px; height: 54px; bottom: calc(env(safe-area-inset-bottom) + 50px); right: calc(env(safe-area-inset-right) + 106px); }
   .touch-btn.jump { width: 54px; height: 54px; bottom: calc(env(safe-area-inset-bottom) + 158px); }
+  .touch-btn.fly { width: 46px; height: 46px; bottom: calc(env(safe-area-inset-bottom) + 158px); right: calc(env(safe-area-inset-right) + 96px); }
+  .touch-btn.down { width: 46px; height: 46px; bottom: calc(env(safe-area-inset-bottom) + 220px); }
   .slot { width: 38px; height: 38px; }
 }
 
@@ -220,3 +267,4 @@ body.terror .verity-log li.v { background: rgba(120, 10, 14, 0.25); border-color
 .f-arrow .fill { background: var(--accent); }
 @media (max-width: 760px) { .box-body { grid-template-columns: 1fr; } }
 .slot.dim img { opacity: 0.35; }
+#hearts[hidden] { display: none !important; }

@@ -4,9 +4,12 @@
 import * as THREE from 'three';
 import { BLOCKS } from './voxel.ts';
 import { ITEMS, I } from './items.ts';
+import { COLORES } from './voxel.ts';
 import type { Atlas, TexName } from './textures.ts';
 
-const TIER_COLOR = ['#a8834e', '#8e8e90', '#e2e2e6', '#5ee8df']; // madera, piedra, hierro, diamante
+const TIER_COLOR: Record<string, string> = { madera: '#a8834e', piedra: '#8e8e90', hierro: '#e2e2e6', diamante: '#5ee8df', oro: '#ffd23a' };
+const ARMOR_COLOR = ['#8c5834', '#d2d4d8', '#fad23c', '#5ae6dc']; // cuero, hierro, oro, diamante
+const EGG_COLOR: [string, string][] = [['#f0a8a0', '#d06a64'], ['#5a4030', '#e8e2d6'], ['#f4f4f0', '#e04030'], ['#e8e8e4', '#f0b8b0'], ['#3a8a4a', '#2c5a8a'], ['#c8c8c4', '#6a6a6a'], ['#3a3030', '#b02020']];
 const HANDLE = '#6b4a2b';
 
 /** Píxeles (16 x 16, null = transparente) de una herramienta o material. */
@@ -16,7 +19,7 @@ function pixels(id: number): (string | null)[][] {
   const def = ITEMS.get(id);
   const handle = () => { for (let i = 0; i < 11; i++) { put(3 + i, 12 - i, HANDLE); put(3 + i, 13 - i, '#4a321c'); } };
   if (def?.tool) {
-    const c = TIER_COLOR[def.tool.tier - 1], d = shadeHex(c, 0.7);
+    const c = TIER_COLOR[def.tool.mat], d = shadeHex(c, 0.7);
     switch (def.tool.type) {
       case 'pico': handle(); for (let i = 0; i < 9; i++) { put(6 + i, 2 + Math.round(Math.abs(i - 4) * 0.5), c); put(6 + i, 3 + Math.round(Math.abs(i - 4) * 0.5), d); } break;
       case 'hacha': handle(); for (let y = 1; y < 7; y++) for (let x = 9; x < 14; x++) if (x + y > 11 && !(x === 13 && y === 6)) put(x, y, y > 4 ? d : c); break;
@@ -29,7 +32,58 @@ function pixels(id: number): (string | null)[][] {
     }
     return g;
   }
+  if (def?.armor) {
+    const c = ARMOR_COLOR[def.armor.mat], d = shadeHex(c, 0.7), l = shadeHex(c, 1.15);
+    const fill = (x0: number, y0: number, x1: number, y1: number) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) put(x, y, y === y0 ? l : x === x0 || x === x1 ? d : c); };
+    switch (def.armor.piece) {
+      case 0: fill(3, 3, 12, 6); fill(3, 7, 5, 11); fill(10, 7, 12, 11); break; // casco
+      case 1: fill(2, 2, 5, 4); fill(10, 2, 13, 4); fill(3, 4, 12, 13); for (let y = 2; y <= 5; y++) for (let x = 6; x <= 9; x++) g[y][x] = null; break; // peto
+      case 2: fill(3, 2, 12, 5); fill(3, 6, 6, 14); fill(9, 6, 12, 14); break; // perneras
+      default: fill(2, 8, 6, 13); fill(9, 8, 13, 13); fill(2, 11, 7, 13); fill(9, 11, 14, 13); // botas
+    }
+    return g;
+  }
+  if (def?.egg) {
+    const [base, spot] = EGG_COLOR[id - I.Huevo];
+    for (let y = 2; y < 15; y++) for (let x = 3; x < 13; x++) {
+      const dx = (x - 7.5) / 4.8, dy = (y - 8.8) / (y < 9 ? 6.6 : 5.6);
+      if (dx * dx + dy * dy > 1) continue;
+      const sp = ((x * 7 + y * 5) % 9 === 0) || ((x * 3 + y * 11) % 13 === 0);
+      put(x, y, sp ? spot : x + y < 10 ? shadeHex(base, 1.12) : base);
+    }
+    return g;
+  }
+  if (id >= I.Tinte && id < I.Tinte + 16) {
+    const [r, gg, b] = COLORES[id - I.Tinte].rgb, c = '#' + [r, gg, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+    for (let y = 4; y < 14; y++) for (let x = 3; x < 13; x++) if (Math.hypot(x - 7.5, (y - 9) * 1.2) < 4.8) put(x, y, x + y < 13 ? shadeHex(c, 1.2) : y > 11 ? shadeHex(c, 0.75) : c);
+    return g;
+  }
+  const meat = (raw: string, cooked: string, bone: boolean, isCooked: boolean) => {
+    const c = isCooked ? cooked : raw;
+    for (let y = 3; y < 13; y++) for (let x = 2; x < 13; x++) if (Math.hypot(x - 7, (y - 8) * 1.25) < 5) put(x, y, x + y < 12 ? shadeHex(c, 1.15) : (x + y) % 5 === 0 ? shadeHex(c, 0.8) : c);
+    if (bone) for (let i = 0; i < 4; i++) { put(12 + i, 11 + Math.floor(i / 2), '#efe8d8'); put(12 + i, 12 + Math.floor(i / 2), '#cfc6b0'); }
+  };
   switch (id) {
+    case I.CerdoCrudo: case I.CerdoAsado: meat('#f0a0a0', '#b8743c', false, id === I.CerdoAsado); return g;
+    case I.FileteCrudo: case I.Filete: meat('#c83c3c', '#7a4a28', true, id === I.Filete); return g;
+    case I.PolloCrudo: case I.PolloAsado: meat('#f4d0b8', '#c88a40', true, id === I.PolloAsado); return g;
+    case I.CorderoCrudo: case I.CorderoAsado: meat('#e06868', '#9a5a34', false, id === I.CorderoAsado); return g;
+    case I.Arco:
+      for (let i = 0; i < 12; i++) { const x = 3 + Math.round(Math.sin((i / 11) * Math.PI) * 5), y = 2 + i; put(x, y, '#8a5a30'); put(x + 1, y, '#5a3a1c'); }
+      for (let y = 2; y < 14; y++) put(3, y, '#e8e8e8');
+      return g;
+    case I.Flecha:
+      for (let i = 0; i < 10; i++) put(3 + i, 12 - i, '#8a6a40');
+      put(12, 2, '#9a9aa0'); put(13, 2, '#c8c8cc'); put(13, 3, '#9a9aa0'); put(11, 3, '#c8c8cc'); put(12, 3, '#6a6a70');
+      for (const [x, y] of [[2, 12], [3, 13], [2, 13], [4, 13], [2, 11]]) put(x, y, '#f0f0f0');
+      return g;
+    case I.Pluma: for (let i = 0; i < 11; i++) { put(4 + i, 13 - i, '#d8d8d8'); put(3 + i, 12 - i, '#ffffff'); put(5 + i, 13 - i, '#c0c0c0'); } return g;
+    case I.Cuero: for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) if (!((x === 3 || x === 12) && (y === 3 || y === 12))) put(x, y, (x * y) % 7 === 0 ? '#6a4024' : '#8c5834'); return g;
+    case I.Hueso: for (let i = 0; i < 10; i++) { put(3 + i, 12 - i, '#efe8d8'); put(4 + i, 12 - i, '#cfc6b0'); } for (const [x, y] of [[2, 12], [3, 13], [12, 2], [13, 3]]) put(x, y, '#efe8d8'); return g;
+    case I.Ladrillo: for (let y = 6; y < 11; y++) for (let x = 2; x < 14; x++) put(x, y, y === 6 ? '#c0624a' : y === 10 ? '#7a3424' : '#a0482e'); return g;
+    case I.Cuerda: for (let i = 0; i < 12; i++) { put(2 + i, 4 + Math.round(Math.sin(i * 0.9) * 2) + Math.floor(i / 2), '#f0f0f0'); } return g;
+    case I.BolaArcilla: for (let y = 4; y < 13; y++) for (let x = 3; x < 12; x++) if (Math.hypot(x - 7.5, y - 8.5) < 4.3) put(x, y, x + y < 13 ? '#c8ccd8' : '#a0a6b4'); return g;
+    case I.Pedernal: for (let y = 3; y < 13; y++) for (let x = 4; x < 12; x++) if (Math.abs(x - 8) + Math.abs(y - 8) * 0.7 < 4.5) put(x, y, x + y < 14 ? '#6a6a70' : '#3a3a40'); return g;
     case I.Palo: for (let i = 0; i < 12; i++) { put(2 + i, 13 - i, HANDLE); put(3 + i, 13 - i, '#4a321c'); } break;
     case I.Carbon: for (let y = 4; y < 13; y++) for (let x = 3; x < 13; x++) if (Math.hypot(x - 7.5, y - 8.5) < 4.6) put(x, y, (x + y) % 3 ? '#2a2a2c' : '#4a4a50'); break;
     case I.Diamante: for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) if (Math.abs(x - 7.5) + Math.abs(y - 7.5) < 5) put(x, y, x + y < 14 ? '#b8fff9' : '#3ec8c0'); break;

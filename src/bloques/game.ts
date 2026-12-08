@@ -2,7 +2,7 @@
 // daño por caída, regeneración, día y noche, monstruos y muerte. Lógica pura: la ejecutan el navegador
 // (un jugador, sin conexión) y el servidor (mundos compartidos, donde manda el servidor).
 import { generate, spawnPoint, raycast, moveBody, bodyBlocked, isSolid, World, B, H, BLOCKS, USABLE, lightOf, key, unkey, type Body } from './voxel.ts';
-import { newInventory, addItem, removeItem, breakTime, dropOf, attackDamage, recipeById, craft as craftInv, cannotCraft, ITEMS, HOTBAR, swapSlots, FOOD, I, SMELT, FUEL, SMELT_SECONDS, type Slot, type Station } from './items.ts';
+import { newInventory, addItem, removeItem, breakTime, dropOf, attackDamage, recipeById, craft as craftInv, cannotCraft, ITEMS, HOTBAR, swapSlots, FOOD, I, SMELT, FUEL, SMELT_SECONDS, matchGrid, recipeLayout, GRID_CELLS, armorReduce, count, type Slot, type Station, type Recipe } from './items.ts';
 import { JUMP_SPEED } from './voxel.ts';
 
 export const MAX_HP = 20; // 10 corazones
@@ -14,20 +14,23 @@ export const STATION_RANGE = 4.5;
 export const MAX_FOOD = 20;
 
 /** Mods: cambian las reglas del mundo. Los elige quien crea el mundo; valen para todos los que entran. */
-export type ModId = 'terror' | 'supervivencia' | 'heroes';
-export const MODS: ModId[] = ['terror', 'supervivencia', 'heroes'];
+export type ModId = 'terror' | 'supervivencia' | 'heroes' | 'creativo';
+export const MODS: ModId[] = ['creativo', 'terror', 'supervivencia', 'heroes'];
 export const isMod = (v: unknown): v is ModId => typeof v === 'string' && (MODS as string[]).includes(v);
 export const MOD_INFO: Record<ModId, { name: string; desc: string }> = {
   terror: { name: 'Terror', desc: 'Noches mucho más oscuras y con niebla, el doble de monstruos y más rápidos. Algo te observa desde lejos y desaparece si lo miras.' },
   supervivencia: { name: 'Supervivencia extrema', desc: 'Tienes hambre: come manzanas o carne asada. Los monstruos pegan más y al morir pierdes todo.' },
   heroes: { name: 'Superhéroes', desc: 'Saltas muy alto, corres más, rompes y golpeas con superfuerza y no te haces daño al caer.' },
+  creativo: { name: 'Modo creativo', desc: 'Todos los bloques y objetos sin límite (también los huevos de generación), nada se gasta, rompes al instante, no recibes daño y puedes volar.' },
 };
 /** Velocidad al andar y fuerza del salto según los mods (también la usa la predicción del cliente). */
 export const walkSpeed = (mods: Iterable<ModId>) => ([...mods].includes('heroes') ? WALK * 1.7 : WALK);
 export const jumpSpeed = (mods: Iterable<ModId>) => ([...mods].includes('heroes') ? JUMP_SPEED * 1.75 : JUMP_SPEED);
 
-export interface PInput { mx: number; mz: number; jump: boolean; attack: boolean; yaw: number; pitch: number }
+/** down: bajar volando; fly: quiere volar (solo cuenta en modo creativo). */
+export interface PInput { mx: number; mz: number; jump: boolean; attack: boolean; yaw: number; pitch: number; down?: boolean; fly?: boolean }
 export const IDLE: PInput = { mx: 0, mz: 0, jump: false, attack: false, yaw: 0, pitch: 0 };
+export const isCreative = (g: { mods: Set<ModId> }) => g.mods.has('creativo');
 
 export type Look = 'coloso' | 'halcon';
 export interface Player {
@@ -40,11 +43,21 @@ export interface Player {
   away: boolean;
   /** Hambre (mod de supervivencia): 20 = lleno. */
   food: number; foodT: number;
+  /** Cuadrícula de crafteo (9 casillas por filas; en el inventario solo se usan las de 2 x 2). */
+  grid: Slot[]; gridSize: 2 | 3;
+  /** Armadura puesta: casco, peto, perneras, botas. */
+  armor: Slot[];
+  /** Volando (modo creativo). */
+  flying: boolean;
 }
 /** La sombra (mod de terror) no ataca: aparece lejos, te observa y desaparece cuando la miras. */
-export type MobKind = 'zombi' | 'esqueleto' | 'arana' | 'sombra';
-export interface Mob { id: number; kind: MobKind; body: Body; yaw: number; hp: number; cd: number; flash: number; wanderT: number; wx: number; wz: number; burn: number }
-export interface Arrow { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number }
+export type MobKind = 'zombi' | 'esqueleto' | 'arana' | 'sombra' | 'cerdo' | 'vaca' | 'gallina' | 'oveja';
+export const ANIMALS: MobKind[] = ['cerdo', 'vaca', 'gallina', 'oveja'];
+export const isAnimal = (k: MobKind) => ANIMALS.includes(k);
+/** panic: segundos que le quedan huyendo (animales golpeados). */
+export interface Mob { id: number; kind: MobKind; body: Body; yaw: number; hp: number; cd: number; flash: number; wanderT: number; wx: number; wz: number; burn: number; panic?: number }
+/** owner: quien la disparó (las de los jugadores dan a los seres; las de los esqueletos, a los jugadores). */
+export interface Arrow { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; owner?: string }
 
 export type GEvent =
   | { kind: 'break'; pid: string; x: number; y: number; z: number; b: number }
@@ -61,6 +74,10 @@ const MOB: Record<MobKind, { hp: number; speed: number; dmg: number; hw: number;
   esqueleto: { hp: 20, speed: 2.4, dmg: 3, hw: 0.3, h: 1.95, range: 15 },
   arana: { hp: 16, speed: 4.2, dmg: 2, hw: 0.55, h: 0.9, range: 1.5 },
   sombra: { hp: 999, speed: 0, dmg: 0, hw: 0.3, h: 2.3, range: 0 },
+  cerdo: { hp: 10, speed: 1.8, dmg: 0, hw: 0.45, h: 0.9, range: 0 },
+  vaca: { hp: 10, speed: 1.6, dmg: 0, hw: 0.45, h: 1.4, range: 0 },
+  gallina: { hp: 4, speed: 1.9, dmg: 0, hw: 0.2, h: 0.7, range: 0 },
+  oveja: { hp: 8, speed: 1.7, dmg: 0, hw: 0.45, h: 1.3, range: 0 },
 };
 export const MOB_SIZE = Object.fromEntries(Object.entries(MOB).map(([k, v]) => [k, { hw: v.hw, h: v.h }])) as Record<MobKind, { hw: number; h: number }>;
 
@@ -103,6 +120,7 @@ export function addPlayer(g: Game, id: string, name: string, look: Look = 'colos
     id, name, look, body: { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false, fallFrom: y }, yaw: Math.PI, pitch: 0,
     hp: MAX_HP, alive: true, inv: newInventory(), sel: 0, input: { ...IDLE, yaw: Math.PI }, mine: null,
     invuln: 3, calm: 0, regenT: 0, attackCd: 0, away: false, food: MAX_FOOD, foodT: 0,
+    grid: Array.from({ length: 9 }, () => null), gridSize: 2, armor: [null, null, null, null], flying: false,
   };
   g.players.push(p);
   g.events.push({ kind: 'join', pid: id });
@@ -159,6 +177,125 @@ export function moveSlot(g: Game, pid: string, a: number, b: number) {
   if (p) swapSlots(p.inv, a, b);
 }
 
+// ---------- Cuadrícula de crafteo (2 x 2 en el inventario, 3 x 3 en la mesa) ----------
+
+const activeCells = (p: Player): readonly number[] => GRID_CELLS[p.gridSize];
+const validIndex = (i: number, n: number) => Number.isInteger(i) && i >= 0 && i < n;
+/** Qué sale con lo que hay ahora en la cuadrícula del jugador (o null). */
+export function gridResult(p: Player): Recipe | null {
+  const cells = activeCells(p);
+  return matchGrid(p.grid.map((s, i) => (s && cells.includes(i) ? s.id : null)));
+}
+/** Devuelve al inventario lo que hay en una casilla de la cuadrícula. */
+function returnCell(p: Player, i: number) {
+  const s = p.grid[i];
+  if (!s) return;
+  const left = addItem(p.inv, s.id, s.n);
+  p.grid[i] = left ? { id: s.id, n: left } : null;
+}
+/** Usar la cuadrícula grande (3 x 3, si hay una mesa cerca) o la del inventario (2 x 2). */
+export function setGridSize(g: Game, pid: string, size: number): boolean {
+  const p = getPlayer(g, pid);
+  if (!p || (size !== 2 && size !== 3)) return false;
+  if (size === 3 && !stationsNear(g, p).has('mesa')) return false;
+  p.gridSize = size;
+  for (let i = 0; i < 9; i++) if (!activeCells(p).includes(i)) returnCell(p, i);
+  return true;
+}
+/** Poner en la casilla `cell` de la cuadrícula uno (o todos) de los objetos de la casilla `from` del inventario. */
+export function gridPut(g: Game, pid: string, from: number, cell: number, all = false): boolean {
+  const p = getPlayer(g, pid);
+  if (!p || !p.alive || !validIndex(from, p.inv.length) || !activeCells(p).includes(cell)) return false;
+  const s = p.inv[from], t = p.grid[cell];
+  if (!s || (t && t.id !== s.id)) return false;
+  const max = ITEMS.get(s.id)?.stack ?? 64, k = Math.min(all ? s.n : 1, max - (t?.n ?? 0));
+  if (k <= 0) return false;
+  p.grid[cell] = { id: s.id, n: (t?.n ?? 0) + k };
+  s.n -= k; if (!s.n) p.inv[from] = null;
+  return true;
+}
+/** Sacar al inventario lo que hay en una casilla de la cuadrícula (o en todas, con cell = -1). */
+export function gridTake(g: Game, pid: string, cell: number): boolean {
+  const p = getPlayer(g, pid);
+  if (!p) return false;
+  if (cell === -1) { for (let i = 0; i < 9; i++) returnCell(p, i); return true; }
+  if (!validIndex(cell, 9)) return false;
+  returnCell(p, cell);
+  return true;
+}
+/** Colocar una receta del libro: vacía la cuadrícula y pone un material en cada casilla de la receta. */
+export function gridFill(g: Game, pid: string, recipe: string): string | null {
+  const p = getPlayer(g, pid), r = recipeById.get(recipe);
+  if (!p || !p.alive || !r) return 'No se puede';
+  if (r.station === 'mesa' && p.gridSize !== 3) return 'Necesitas la mesa de crafteo';
+  gridTake(g, pid, -1);
+  const layout = recipeLayout(r);
+  const need = new Map<number, number>();
+  layout.forEach((id) => { if (id !== null) need.set(id, (need.get(id) ?? 0) + 1); });
+  for (const [id, n] of need) if (count(p.inv, id) < n) return 'Te faltan materiales';
+  layout.forEach((id, i) => { if (id !== null) { removeItem(p.inv, id, 1); p.grid[i] = { id, n: 1 }; } });
+  return null;
+}
+/** Fabricar con lo que hay en la cuadrícula (una vez, o tantas como se pueda con all). Gasta uno de cada casilla. */
+export function gridCraft(g: Game, pid: string, all = false): boolean {
+  const p = getPlayer(g, pid);
+  if (!p || !p.alive) return false;
+  let made = 0, r = gridResult(p);
+  // Con "fabricar todo", al gastarse una casilla se vuelve a llenar desde el inventario con lo mismo
+  const pattern = p.grid.map((s) => s?.id ?? null);
+  const refill = () => { for (const i of activeCells(p)) { const id = pattern[i]; if (id !== null && !p.grid[i] && removeItem(p.inv, id, 1)) p.grid[i] = { id, n: 1 }; } };
+  while (r && made < 64) {
+    const copy = p.inv.map((s) => (s ? { ...s } : null));
+    if (addItem(copy, r.out, r.n) > 0) break; // no cabe
+    p.inv.splice(0, p.inv.length, ...copy);
+    for (const i of activeCells(p)) { const s = p.grid[i]; if (s) { s.n--; if (!s.n) p.grid[i] = null; } }
+    g.events.push({ kind: 'craft', pid, item: r.out });
+    made++;
+    if (!all) break;
+    refill();
+    if (gridResult(p)?.id !== r.id) break;
+  }
+  return made > 0;
+}
+
+// ---------- Armadura ----------
+
+/** Ponerse la armadura de la casilla `from` del inventario (si ya llevaba una de esa parte, se cambian). */
+export function armorEquip(g: Game, pid: string, from: number): boolean {
+  const p = getPlayer(g, pid);
+  if (!p || !p.alive || !validIndex(from, p.inv.length)) return false;
+  const s = p.inv[from], a = s ? ITEMS.get(s.id)?.armor : undefined;
+  if (!s || !a) return false;
+  const old = p.armor[a.piece];
+  p.armor[a.piece] = { id: s.id, n: 1 };
+  p.inv[from] = old;
+  return true;
+}
+/** Quitarse una pieza de armadura (0 casco ... 3 botas) y guardarla en el inventario. */
+export function armorTake(g: Game, pid: string, piece: number): boolean {
+  const p = getPlayer(g, pid);
+  if (!p || !validIndex(piece, 4) || !p.armor[piece]) return false;
+  if (addItem(p.inv, p.armor[piece]!.id, 1) > 0) return false;
+  p.armor[piece] = null;
+  return true;
+}
+
+// ---------- Modo creativo ----------
+
+/** Coger un montón de cualquier objeto (solo en modo creativo). */
+export function creativeGive(g: Game, pid: string, id: number): boolean {
+  const p = getPlayer(g, pid), def = ITEMS.get(id);
+  if (!p || !isCreative(g) || !def) return false;
+  return addItem(p.inv, id, def.stack) < def.stack;
+}
+/** Tirar lo que hay en una casilla del inventario (solo en modo creativo). */
+export function creativeTrash(g: Game, pid: string, slot: number): boolean {
+  const p = getPlayer(g, pid);
+  if (!p || !isCreative(g) || !validIndex(slot, p.inv.length)) return false;
+  p.inv[slot] = null;
+  return true;
+}
+
 /** Primer monstruo que corta el rayo de la mirada antes de `max`. */
 function rayMob(g: Game, ox: number, oy: number, oz: number, d: [number, number, number], max: number): { mob: Mob; dist: number } | null {
   let best: { mob: Mob; dist: number } | null = null;
@@ -186,13 +323,19 @@ export function place(g: Game, pid: string): boolean {
   if (!p || !p.alive) return false;
   const item = held(p), def = item !== null ? ITEMS.get(item) : undefined;
   if (item !== null && FOOD[item]) return eat(g, p, item);
+  if (def?.armor) return armorEquip(g, pid, p.sel);
+  if (def?.egg) return useEgg(g, p, item!, def.egg);
   if (!def?.block) return false;
   const d = lookDir(p.input.yaw, Math.max(-1.55, Math.min(1.55, p.input.pitch))); // la mirada más reciente
   const hit = raycast(g.world, p.body.x, p.body.y + EYE, p.body.z, d[0], d[1], d[2], REACH);
   if (!hit || hit.py < 0 || hit.py >= H || g.world.get(hit.px, hit.py, hit.pz) !== B.Aire) return false;
   if (USABLE.has(g.world.get(hit.x, hit.y, hit.z))) return false; // se usa, no se construye encima
   const b = def.block;
-  if (b === B.Antorcha && !isSolid(g.world.get(hit.px, hit.py - 1, hit.pz)) && !isSolid(g.world.get(hit.x, hit.y, hit.z))) return false;
+  if (BLOCKS[b].cross) {
+    const below = g.world.get(hit.px, hit.py - 1, hit.pz);
+    // La antorcha necesita algo sólido al lado o debajo; las flores, tierra o hierba debajo
+    if (b === B.Antorcha ? !isSolid(below) && !isSolid(g.world.get(hit.x, hit.y, hit.z)) : below !== B.Hierba && below !== B.Tierra) return false;
+  }
   if (BLOCKS[b].solid) {
     g.world.set(hit.px, hit.py, hit.pz, b, false); // comprobar que no atrapa a nadie
     const trapped = g.players.some((q) => q.alive && bodyBlocked(g.world, q.body.x, q.body.y, q.body.z, 0.3, 1.8))
@@ -200,11 +343,26 @@ export function place(g: Game, pid: string): boolean {
     g.world.set(hit.px, hit.py, hit.pz, B.Aire, false);
     if (trapped) return false;
   }
-  removeItem(p.inv, b, 1);
+  if (!isCreative(g)) removeItem(p.inv, b, 1); // en creativo nada se gasta
   setBlock(g, hit.px, hit.py, hit.pz, b);
   if (b === B.Horno || b === B.Cofre) g.boxes.set(key(hit.px, hit.py, hit.pz), newBox(b));
   g.events.push({ kind: 'place', pid, x: hit.px, y: hit.py, z: hit.pz, b });
   return true;
+}
+
+/** Huevo de generación: aparece el ser en el hueco al que se apunta. */
+function useEgg(g: Game, p: Player, item: number, kind: MobKind): boolean {
+  const d = lookDir(p.input.yaw, Math.max(-1.55, Math.min(1.55, p.input.pitch)));
+  const hit = raycast(g.world, p.body.x, p.body.y + EYE, p.body.z, d[0], d[1], d[2], REACH);
+  if (!hit || hit.py < 0 || hit.py >= H || isSolid(g.world.get(hit.px, hit.py, hit.pz))) return false;
+  spawnMob(g, kind, hit.px + 0.5, hit.py, hit.pz + 0.5);
+  if (!isCreative(g)) removeItem(p.inv, item, 1);
+  return true;
+}
+function spawnMob(g: Game, kind: MobKind, x: number, y: number, z: number): Mob {
+  const m: Mob = { id: g.nextId++, kind, body: { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false, fallFrom: y }, yaw: g.rand() * Math.PI * 2, hp: MOB[kind].hp, cd: 1, flash: 0, wanderT: 0, wx: 0, wz: 0, burn: 0 };
+  g.mobs.push(m);
+  return m;
 }
 
 /** Comer lo que se lleva en la mano: quita hambre (o, sin el mod de supervivencia, cura un poco). */
@@ -218,7 +376,8 @@ function eat(g: Game, p: Player, item: number): boolean {
 }
 
 function hurt(g: Game, p: Player, dmg: number, kx = 0, kz = 0) {
-  if (!p.alive || p.away || p.invuln > 0 || dmg <= 0) return;
+  if (!p.alive || p.away || p.invuln > 0 || dmg <= 0 || isCreative(g)) return;
+  dmg = Math.max(1, Math.round(armorReduce(dmg, p.armor))); // la armadura quita parte del daño
   p.hp = Math.max(0, p.hp - dmg);
   p.invuln = 0.5; p.calm = 0;
   p.body.vx += kx; p.body.vz += kz;
@@ -226,7 +385,7 @@ function hurt(g: Game, p: Player, dmg: number, kx = 0, kz = 0) {
   g.events.push({ kind: 'hurt', pid: p.id, dmg });
   if (p.hp <= 0) {
     p.alive = false; p.mine = null;
-    if (g.mods.has('supervivencia')) p.inv.fill(null); // supervivencia extrema: al morir se pierde todo
+    if (g.mods.has('supervivencia')) { p.inv.fill(null); p.grid.fill(null); p.armor.fill(null); } // supervivencia extrema: al morir se pierde todo
     g.events.push({ kind: 'death', pid: p.id });
   }
 }
@@ -242,26 +401,40 @@ export function respawn(g: Game, pid: string) {
 /** Mueve a un jugador según su entrada. Lo usan la simulación y la predicción del cliente. */
 export function movePlayer(g: Game, p: Player, inp: PInput, dt: number): number {
   const m = Math.hypot(inp.mx, inp.mz), k = m > 1 ? 1 / m : 1;
-  const v = walkSpeed(g.mods);
-  return moveBody(g.world, p.body, inp.mx * k * v, inp.mz * k * v, inp.jump, dt, 0.3, 1.8, jumpSpeed(g.mods));
+  p.flying = isCreative(g) && !!inp.fly;
+  const v = walkSpeed(g.mods) * (p.flying ? 2 : 1);
+  // Volando (creativo): sin gravedad; saltar sube y "bajar" baja
+  const fly = p.flying ? (inp.jump ? 7 : inp.down ? -7 : 0) : null;
+  return moveBody(g.world, p.body, inp.mx * k * v, inp.mz * k * v, inp.jump, dt, 0.3, 1.8, jumpSpeed(g.mods), fly);
 }
 
 function hitMob(g: Game, m: Mob, dmg: number, fromX: number, fromZ: number, owner: string | null) {
   m.hp -= dmg; m.flash = 0.25;
   const dx = m.body.x - fromX, dz = m.body.z - fromZ, d = Math.hypot(dx, dz) || 1;
+  if (isAnimal(m.kind)) { m.panic = 5; m.yaw = Math.atan2(dx, dz); } // huye del que le pega
   m.body.vx += (dx / d) * 6; m.body.vz += (dz / d) * 6; m.body.vy = Math.max(m.body.vy, 5);
   g.events.push({ kind: 'mobHurt', id: m.id });
   if (m.hp <= 0) {
     g.events.push({ kind: 'mobDie', id: m.id, x: m.body.x, y: m.body.y, z: m.body.z, mob: m.kind });
     const p = owner ? getPlayer(g, owner) : undefined;
-    // Botín: los esqueletos sueltan palos (sirven para craftear), las arañas y zombis a veces carbón
-    if (p) {
-      const loot = m.kind === 'esqueleto' ? I_PALO : m.kind === 'zombi' && g.rand() < 0.6 ? I.CarnePodrida : g.rand() < 0.4 ? I_CARBON : null;
-      if (loot !== null) { addItem(p.inv, loot, 1 + Math.floor(g.rand() * 2)); g.events.push({ kind: 'pickup', pid: p.id, item: loot, n: 1 }); }
-    }
+    // Botín: carne y lo demás de los animales; huesos, palos y flechas de los esqueletos; cuerda de las arañas
+    if (p) for (const [item, n] of lootOf(g, m.kind)) if (n > 0) { addItem(p.inv, item, n); g.events.push({ kind: 'pickup', pid: p.id, item, n }); }
   }
 }
-const I_PALO = 100, I_CARBON = 101;
+/** Lo que suelta cada ser al morir (objeto, cantidad). */
+function lootOf(g: Game, kind: MobKind): [number, number][] {
+  const r = (a: number, b: number) => a + Math.floor(g.rand() * (b - a + 1));
+  switch (kind) {
+    case 'cerdo': return [[I.CerdoCrudo, r(1, 3)]];
+    case 'vaca': return [[I.FileteCrudo, r(1, 3)], [I.Cuero, r(0, 2)]];
+    case 'gallina': return [[I.PolloCrudo, 1], [I.Pluma, r(0, 2)]];
+    case 'oveja': return [[I.CorderoCrudo, r(1, 2)], [B.Lana, 1]];
+    case 'esqueleto': return [[I.Hueso, r(0, 2)], [g.rand() < 0.5 ? I.Flecha : I.Palo, r(0, 2)]];
+    case 'arana': return [[I.Cuerda, r(0, 2)]];
+    case 'zombi': return g.rand() < 0.6 ? [[I.CarnePodrida, r(1, 2)]] : g.rand() < 0.4 ? [[I.Carbon, 1]] : [];
+    default: return [];
+  }
+}
 
 function stepPlayer(g: Game, p: Player, dt: number) {
   p.invuln -= dt; p.attackCd -= dt; p.calm += dt;
@@ -269,7 +442,7 @@ function stepPlayer(g: Game, p: Player, dt: number) {
   const inp = p.away ? { ...IDLE, yaw: p.yaw, pitch: p.pitch } : p.input;
   p.yaw = inp.yaw; p.pitch = Math.max(-1.55, Math.min(1.55, inp.pitch));
   const fall = movePlayer(g, p, inp, dt);
-  const heroes = g.mods.has('heroes'), survival = g.mods.has('supervivencia');
+  const heroes = g.mods.has('heroes'), survival = g.mods.has('supervivencia') && !isCreative(g); // en creativo no hay hambre
   if (fall > 3.5 && !heroes) hurt(g, p, Math.floor(fall - 3));
   // Hambre (supervivencia extrema): baja poco a poco; con hambre no te curas y sin comida pierdes vida
   if (survival) {
@@ -286,6 +459,17 @@ function stepPlayer(g: Game, p: Player, dt: number) {
   if (!inp.attack) { p.mine = null; return; }
   const d = lookDir(p.yaw, p.pitch);
   const ex = p.body.x, ey = p.body.y + EYE, ez = p.body.z;
+  // Con el arco en la mano se dispara (gasta una flecha; en creativo, no)
+  if (held(p) === I.Arco) {
+    p.mine = null;
+    if (p.attackCd <= 0 && (isCreative(g) || count(p.inv, I.Flecha) > 0)) {
+      p.attackCd = 0.8;
+      if (!isCreative(g)) removeItem(p.inv, I.Flecha, 1);
+      g.arrows.push({ id: g.nextId++, x: ex + d[0] * 0.6, y: ey + d[1] * 0.6 - 0.1, z: ez + d[2] * 0.6, vx: d[0] * 32, vy: d[1] * 32 + 1, vz: d[2] * 32, life: 3, owner: p.id });
+      g.events.push({ kind: 'shoot', x: ex, y: ey, z: ez });
+    }
+    return;
+  }
   const hit = raycast(g.world, ex, ey, ez, d[0], d[1], d[2], REACH);
   const mob = rayMob(g, ex, ey, ez, d, Math.min(3.5, hit ? hit.dist : 3.5));
   if (mob) {
@@ -299,17 +483,22 @@ function stepPlayer(g: Game, p: Player, dt: number) {
   }
   if (!hit) { p.mine = null; return; }
   const b = g.world.get(hit.x, hit.y, hit.z);
-  if (!p.mine || p.mine.x !== hit.x || p.mine.y !== hit.y || p.mine.z !== hit.z) p.mine = { x: hit.x, y: hit.y, z: hit.z, t: 0, need: breakTime(b, held(p)) };
+  if (!p.mine || p.mine.x !== hit.x || p.mine.y !== hit.y || p.mine.z !== hit.z) {
+    const t = breakTime(b, held(p));
+    p.mine = { x: hit.x, y: hit.y, z: hit.z, t: 0, need: isCreative(g) && Number.isFinite(t) ? 0.15 : t }; // en creativo, casi al instante
+  }
   p.mine.t += dt * (heroes ? 3 : 1);
   if (p.mine.t >= p.mine.need) {
-    const drop = dropOf(b, held(p));
+    let drop = isCreative(g) ? null : dropOf(b, held(p));
+    if (drop === B.Grava && g.rand() < 0.15) drop = I.Pedernal; // la grava a veces suelta pedernal
     setBlock(g, hit.x, hit.y, hit.z, B.Aire);
     const bi = key(hit.x, hit.y, hit.z), box = g.boxes.get(bi);
     if (box) { for (const s of box.slots) if (s) addItem(p.inv, s.id, s.n); g.boxes.delete(bi); }
-    // Una antorcha sin apoyo cae con el bloque
-    if (g.world.get(hit.x, hit.y + 1, hit.z) === B.Antorcha) { setBlock(g, hit.x, hit.y + 1, hit.z, B.Aire); addItem(p.inv, B.Antorcha, 1); }
+    // Una antorcha o una flor sin apoyo cae con el bloque
+    const above = g.world.get(hit.x, hit.y + 1, hit.z);
+    if (BLOCKS[above]?.cross) { setBlock(g, hit.x, hit.y + 1, hit.z, B.Aire); if (!isCreative(g)) addItem(p.inv, above, 1); }
     if (drop !== null) { addItem(p.inv, drop, 1); g.events.push({ kind: 'pickup', pid: p.id, item: drop, n: 1 }); }
-    if (b === B.Hojas && g.rand() < 0.08) { addItem(p.inv, I.Manzana, 1); g.events.push({ kind: 'pickup', pid: p.id, item: I.Manzana, n: 1 }); }
+    if (b === B.Hojas && !isCreative(g) && g.rand() < 0.08) { addItem(p.inv, I.Manzana, 1); g.events.push({ kind: 'pickup', pid: p.id, item: I.Manzana, n: 1 }); }
     g.events.push({ kind: 'break', pid: p.id, x: hit.x, y: hit.y, z: hit.z, b });
     p.mine = null;
   }
@@ -380,7 +569,47 @@ function stepShadow(g: Game, m: Mob, dt: number) {
   if (m.cd <= 0 || !isNight(g)) m.hp = 0; // se va sin más
 }
 
+/** Animales: pasean, pastan y, si los golpean, huyen un rato. No atacan. */
+function stepAnimal(g: Game, m: Mob, dt: number) {
+  const s = MOB[m.kind];
+  m.flash -= dt;
+  let wx = 0, wz = 0;
+  if ((m.panic ?? 0) > 0) {
+    m.panic! -= dt;
+    wx = Math.sin(m.yaw) * s.speed * 2; wz = Math.cos(m.yaw) * s.speed * 2;
+    if (g.rand() < dt * 1.5) m.yaw += (g.rand() - 0.5) * 2;
+  } else {
+    m.wanderT -= dt;
+    if (m.wanderT <= 0) { m.wanderT = 2 + g.rand() * 5; const a = g.rand() * Math.PI * 2; const go = g.rand() < 0.5; m.wx = go ? Math.sin(a) : 0; m.wz = go ? Math.cos(a) : 0; }
+    wx = m.wx * s.speed * 0.5; wz = m.wz * s.speed * 0.5;
+    if (wx || wz) m.yaw = Math.atan2(wx, wz);
+  }
+  let jump = false;
+  if ((wx || wz) && m.body.onGround) {
+    const ax = m.body.x + Math.sign(wx) * (s.hw + 0.2), az = m.body.z + Math.sign(wz) * (s.hw + 0.2);
+    if (isSolid(g.world.get(Math.floor(ax), Math.floor(m.body.y), Math.floor(m.body.z))) || isSolid(g.world.get(Math.floor(m.body.x), Math.floor(m.body.y), Math.floor(az)))) jump = true;
+  }
+  moveBody(g.world, m.body, wx, wz, jump, dt, s.hw, s.h);
+}
+
+/** De día aparecen animales sobre la hierba, cerca de los jugadores (pocos a la vez). */
+function trySpawnAnimal(g: Game) {
+  if (isNight(g)) return;
+  const targets = g.players.filter((p) => p.alive && !p.away);
+  if (!targets.length || g.mobs.filter((m) => isAnimal(m.kind)).length >= 3 + targets.length * 4) return;
+  const p = targets[Math.floor(g.rand() * targets.length)];
+  const a = g.rand() * Math.PI * 2, r = 18 + g.rand() * 14;
+  const x = Math.floor(p.body.x + Math.cos(a) * r), z = Math.floor(p.body.z + Math.sin(a) * r);
+  const y = g.world.top(x, z);
+  if (g.world.get(x, y, z) !== B.Hierba || g.world.get(x, y + 1, z) !== B.Aire || g.world.get(x, y + 2, z) !== B.Aire) return;
+  const kind = ANIMALS[Math.floor(g.rand() * ANIMALS.length)];
+  // A veces en grupito
+  const n = kind === 'gallina' ? 1 + Math.floor(g.rand() * 3) : 1 + Math.floor(g.rand() * 2);
+  for (let i = 0; i < n; i++) spawnMob(g, kind, x + 0.5 + i * 0.7, y + 1, z + 0.5);
+}
+
 function stepMob(g: Game, m: Mob, dt: number) {
+  if (isAnimal(m.kind)) { stepAnimal(g, m, dt); return; }
   if (m.kind === 'sombra') { stepShadow(g, m, dt); return; }
   const s = MOB[m.kind];
   const terror = g.mods.has('terror'), survival = g.mods.has('supervivencia');
@@ -438,16 +667,26 @@ export function step(g: Game, dt: number) {
   stepFurnaces(g, dt);
   for (const p of g.players) stepPlayer(g, p, dt);
   g.spawnT -= dt;
-  if (g.spawnT <= 0) { g.spawnT = g.mods.has('terror') ? 1.2 : 2; trySpawn(g); }
+  if (g.spawnT <= 0) { g.spawnT = g.mods.has('terror') ? 1.2 : 2; trySpawn(g); if (g.rand() < 0.35) trySpawnAnimal(g); }
   for (const m of g.mobs) stepMob(g, m, dt);
-  // Al amanecer se esfuman todos los monstruos, también los de las cuevas
-  if (!isNight(g)) for (const m of g.mobs) if (m.hp > 0) { m.hp = 0; g.events.push({ kind: 'vanish', x: m.body.x, y: m.body.y, z: m.body.z, near: false }); }
+  // Al amanecer se esfuman todos los monstruos, también los de las cuevas (los animales se quedan)
+  if (!isNight(g)) for (const m of g.mobs) if (m.hp > 0 && !isAnimal(m.kind)) { m.hp = 0; g.events.push({ kind: 'vanish', x: m.body.x, y: m.body.y, z: m.body.z, near: false }); }
   // Se van los muertos y los que se quedan muy lejos de todos
   g.mobs = g.mobs.filter((m) => m.hp > 0 && g.players.some((p) => Math.hypot(p.body.x - m.body.x, p.body.z - m.body.z) < 48));
   for (const a of g.arrows) {
     a.vy -= 12 * dt;
-    a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt; a.life -= dt;
-    if (isSolid(g.world.get(Math.floor(a.x), Math.floor(a.y), Math.floor(a.z)))) { a.life = 0; continue; }
+    a.life -= dt;
+    // En pasos cortos, para que una flecha rápida no atraviese a nadie sin tocarlo
+    const n = Math.max(1, Math.ceil(Math.hypot(a.vx, a.vy, a.vz) * dt / 0.25));
+    for (let k = 0; k < n && a.life > 0; k++) {
+      a.x += a.vx * dt / n; a.y += a.vy * dt / n; a.z += a.vz * dt / n;
+      if (isSolid(g.world.get(Math.floor(a.x), Math.floor(a.y), Math.floor(a.z)))) { a.life = 0; break; }
+      if (!a.owner) continue;
+      // Flecha de un jugador: da a los seres
+      const m = g.mobs.find((q) => q.hp > 0 && q.kind !== 'sombra' && Math.abs(a.x - q.body.x) < MOB[q.kind].hw + 0.15 && Math.abs(a.z - q.body.z) < MOB[q.kind].hw + 0.15 && a.y > q.body.y && a.y < q.body.y + MOB[q.kind].h);
+      if (m) { a.life = 0; hitMob(g, m, 4 + Math.round(Math.hypot(a.vx, a.vy, a.vz) / 16), a.x - a.vx, a.z - a.vz, a.owner); }
+    }
+    if (a.owner || a.life <= 0) continue;
     for (const p of g.players) {
       if (!p.alive || p.away) continue;
       if (Math.abs(a.x - p.body.x) < 0.4 && Math.abs(a.z - p.body.z) < 0.4 && a.y > p.body.y && a.y < p.body.y + 1.8) {

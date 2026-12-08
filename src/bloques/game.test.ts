@@ -362,3 +362,167 @@ test('al amanecer desaparecen los monstruos que quedaban', () => {
   assert.ok(!isNight(g));
   assert.equal(g.mobs.length, 0);
 });
+
+// ---------- Cuadrícula de crafteo, armaduras, arco, animales y modo creativo ----------
+import { gridPut, gridCraft, gridFill, gridTake, gridResult, setGridSize, armorEquip, armorTake, creativeGive, creativeTrash, isAnimal, type Mob } from './game.ts';
+import { I as It, armorId, toolId as tId, count as countInv } from './items.ts';
+
+test('cuadrícula 2 x 2: se colocan tablas una a una y sale la mesa de crafteo', () => {
+  const { g, p } = flatGame();
+  addItem(p.inv, B.Tablas, 4);
+  for (const cell of [0, 1, 3, 4]) assert.ok(gridPut(g, 'p1', 0, cell));
+  assert.equal(gridResult(p)?.out, B.Mesa);
+  assert.ok(gridCraft(g, 'p1'));
+  assert.equal(countInv(p.inv, B.Mesa), 1);
+  assert.ok(p.grid.every((s) => s === null), 'se gastó lo de la cuadrícula');
+});
+
+test('cuadrícula: en el inventario no se puede usar la de 3 x 3 sin mesa cerca', () => {
+  const { g, p } = flatGame();
+  addItem(p.inv, B.Adoquin, 3); addItem(p.inv, It.Palo, 2);
+  assert.equal(setGridSize(g, 'p1', 3), false);
+  assert.equal(gridPut(g, 'p1', 0, 2), false, 'la casilla 2 es de la fila de 3');
+  assert.equal(gridFill(g, 'p1', 'pico-piedra'), 'Necesitas la mesa de crafteo');
+  g.world.set(21, 11, 20, B.Mesa);
+  assert.ok(setGridSize(g, 'p1', 3));
+  assert.equal(gridFill(g, 'p1', 'pico-piedra'), null);
+  assert.ok(gridCraft(g, 'p1'));
+  assert.equal(countInv(p.inv, tId('pico', 'piedra')), 1);
+});
+
+test('libro de recetas: si faltan materiales no se mueve nada; sacar devuelve todo al inventario', () => {
+  const { g, p } = flatGame();
+  g.world.set(21, 11, 20, B.Mesa); setGridSize(g, 'p1', 3);
+  addItem(p.inv, B.Adoquin, 2);
+  assert.equal(gridFill(g, 'p1', 'pico-piedra'), 'Te faltan materiales');
+  assert.equal(countInv(p.inv, B.Adoquin), 2);
+  gridPut(g, 'p1', 0, 4, true);
+  assert.equal(countInv(p.inv, B.Adoquin), 0);
+  gridTake(g, 'p1', -1);
+  assert.equal(countInv(p.inv, B.Adoquin), 2);
+});
+
+test('fabricar todo: con 8 troncos salen 32 tablas de una vez', () => {
+  const { g, p } = flatGame();
+  addItem(p.inv, B.Tronco, 8);
+  gridPut(g, 'p1', 0, 0, true);
+  assert.ok(gridCraft(g, 'p1', true));
+  assert.equal(countInv(p.inv, B.Tablas), 32);
+});
+
+test('armadura: se pone, quita parte del daño y se puede quitar', () => {
+  const { g, p } = flatGame();
+  g.time = DAY_SECONDS * 0.6;
+  addItem(p.inv, armorId('peto', 'diamante'), 1);
+  assert.ok(armorEquip(g, 'p1', 0));
+  assert.equal(p.armor[1]?.id, armorId('peto', 'diamante'));
+  assert.equal(p.inv[0], null);
+  // Un zombi pega 3; con peto de diamante (8 puntos, -32 %) quita 2
+  g.mobs.push({ id: 970, kind: 'zombi', body: { x: 21.2, y: 11, z: 20.5, vx: 0, vy: 0, vz: 0, onGround: true, fallFrom: 11 }, yaw: 0, hp: 20, cd: 0, flash: 0, wanderT: 0, wx: 0, wz: 0, burn: 0 });
+  for (let i = 0; i < 10 && p.hp === MAX_HP; i++) step(g, 1 / 20);
+  assert.equal(MAX_HP - p.hp, 2);
+  assert.ok(armorTake(g, 'p1', 1));
+  assert.equal(countInv(p.inv, armorId('peto', 'diamante')), 1);
+});
+
+const animal = (id: number, kind: 'cerdo' | 'vaca' | 'gallina' | 'oveja', x: number, z: number): Mob =>
+  ({ id, kind, body: { x, y: 11, z, vx: 0, vy: 0, vz: 0, onGround: true, fallFrom: 11 }, yaw: 0, hp: 10, cd: 0, flash: 0, wanderT: 99, wx: 0, wz: 0, burn: 0 });
+
+test('arco: dispara flechas, gasta una por disparo y mata a una vaca, que suelta carne', () => {
+  const { g, p } = flatGame();
+  g.time = DAY_SECONDS * 0.2;
+  addItem(p.inv, It.Arco, 1); addItem(p.inv, It.Flecha, 10);
+  const vaca = animal(980, 'vaca', 20.5, 28.5);
+  g.mobs.push(vaca);
+  for (let i = 0; i < 20 * 8 && vaca.hp > 0; i++) {
+    // Apuntar siempre a la vaca (huye al recibir el primer flechazo)
+    const dx = vaca.body.x - p.body.x, dz = vaca.body.z - p.body.z, d = Math.hypot(dx, dz);
+    p.input = { ...IDLE, yaw: Math.atan2(dx, dz), pitch: Math.atan2(vaca.body.y + 0.7 - (p.body.y + EYE), d) + d * 0.012, attack: true };
+    step(g, 1 / 20);
+  }
+  assert.ok(vaca.hp <= 0, 'la vaca murió');
+  assert.ok(countInv(p.inv, It.Flecha) < 10, 'gastó flechas');
+  assert.ok(countInv(p.inv, It.FileteCrudo) >= 1);
+});
+
+test('animales: no atacan, huyen al golpearlos y de día no desaparecen', () => {
+  const { g, p } = flatGame();
+  g.time = DAY_SECONDS * 0.2;
+  const cerdo = animal(990, 'cerdo', 21.4, 20.5);
+  g.mobs.push(cerdo);
+  p.input = { ...IDLE, yaw: Math.PI / 2, pitch: Math.atan2(11.45 - (p.body.y + EYE), 0.9), attack: true };
+  step(g, 1 / 20);
+  assert.ok(cerdo.hp < 10 && (cerdo.panic ?? 0) > 0, 'le dio y huye');
+  p.input = { ...IDLE };
+  const x0 = cerdo.body.x;
+  run(g, 2);
+  assert.ok(Math.hypot(cerdo.body.x - x0, cerdo.body.z - 20.5) > 1.5, 'se alejó corriendo');
+  assert.equal(p.hp, MAX_HP);
+  assert.ok(g.mobs.includes(cerdo));
+  assert.ok(isAnimal(cerdo.kind));
+});
+
+test('animales: aparecen de día sobre la hierba', () => {
+  const { g } = flatGame();
+  for (let x = 0; x < 96; x++) for (let z = 0; z < 96; z++) g.world.set(x, 10, z, B.Hierba);
+  let s = 3; g.rand = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  g.time = DAY_SECONDS * 0.1; g.spawnT = 0;
+  for (let i = 0; i < 20 * 40 && !g.mobs.length; i++) step(g, 1 / 20);
+  assert.ok(g.mobs.length > 0 && g.mobs.every((m) => isAnimal(m.kind)));
+});
+
+test('modo creativo: no hay daño, nada se gasta, se rompe al instante, se vuela y se coge cualquier cosa', () => {
+  const { g, p } = flatGame();
+  g.mods.add('creativo');
+  assert.equal(creativeGive(g, 'p1', It.Huevo), true);
+  assert.equal(countInv(p.inv, It.Huevo), 64);
+  assert.ok(creativeTrash(g, 'p1', 0));
+  creativeGive(g, 'p1', B.Ladrillos);
+  p.input = { ...IDLE, yaw: 0, pitch: -0.9 };
+  assert.ok(place(g, 'p1'));
+  assert.equal(countInv(p.inv, B.Ladrillos), 64, 'no se gasta');
+  // Romper: al instante
+  p.input = { ...IDLE, yaw: 0, pitch: -0.9, attack: true };
+  for (let i = 0; i < 4; i++) step(g, 1 / 20); // 0,2 s
+  assert.ok(g.changes.some(([, b]) => b === B.Aire));
+  // Volar: sube y no cae
+  p.input = { ...IDLE, fly: true, jump: true };
+  const y0 = p.body.y;
+  run(g, 1);
+  assert.ok(p.body.y > y0 + 4, `subió de ${y0} a ${p.body.y}`);
+  p.input = { ...IDLE, fly: true };
+  const y1 = p.body.y; run(g, 1);
+  assert.ok(Math.abs(p.body.y - y1) < 0.01, 'se queda en el aire');
+  // Sin daño
+  g.mobs.push({ id: 995, kind: 'zombi', body: { x: p.body.x + 0.6, y: p.body.y, z: p.body.z, vx: 0, vy: 0, vz: 0, onGround: true, fallFrom: 11 }, yaw: 0, hp: 20, cd: 0, flash: 0, wanderT: 0, wx: 0, wz: 0, burn: 0 });
+  g.time = DAY_SECONDS * 0.6; run(g, 2);
+  assert.equal(p.hp, MAX_HP);
+});
+
+test('fuera del modo creativo no se pueden coger objetos gratis ni volar', () => {
+  const { g, p } = flatGame();
+  assert.equal(creativeGive(g, 'p1', B.Diamante), false);
+  p.input = { ...IDLE, fly: true, jump: true };
+  run(g, 1);
+  assert.ok(p.body.y < 13, 'no vuela');
+});
+
+test('huevo de generación: aparece el ser donde se apunta', () => {
+  const { g, p } = flatGame();
+  g.mods.add('creativo'); g.time = DAY_SECONDS * 0.2;
+  creativeGive(g, 'p1', It.Huevo + 1); // vaca
+  p.input = { ...IDLE, yaw: 0, pitch: -0.6 };
+  assert.ok(place(g, 'p1'));
+  assert.equal(g.mobs.length, 1);
+  assert.equal(g.mobs[0].kind, 'vaca');
+});
+
+test('fabricar todo después de colocar con el libro: rellena la cuadrícula desde el inventario', () => {
+  const { g, p } = flatGame();
+  addItem(p.inv, B.Tronco, 3);
+  assert.equal(gridFill(g, 'p1', 'tablas'), null);
+  assert.ok(gridCraft(g, 'p1', true));
+  assert.equal(countInv(p.inv, B.Tablas), 12);
+  assert.equal(countInv(p.inv, B.Tronco), 0);
+  assert.ok(p.grid.every((s) => s === null));
+});

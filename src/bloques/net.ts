@@ -46,10 +46,10 @@ export class WorldNet {
   }
 
   /** Manda la entrada unas 20 veces por segundo, o al momento si cambia (saltar, romper). */
-  sendInput(mx: number, mz: number, jump: boolean, attack: boolean, yaw: number, pitch: number) {
+  sendInput(mx: number, mz: number, jump: boolean, attack: boolean, yaw: number, pitch: number, down = false, fly = false) {
     const r = (v: number) => Math.round(v * 100) / 100;
-    const i = [r(mx), r(mz), jump ? 1 : 0, attack ? 1 : 0, r(yaw), r(pitch)];
-    const key = i.slice(0, 4).join(',');
+    const i = [r(mx), r(mz), jump ? 1 : 0, attack ? 1 : 0, r(yaw), r(pitch), down ? 1 : 0, fly ? 1 : 0];
+    const key = [...i.slice(0, 4), i[6], i[7]].join(',');
     const now = performance.now();
     if ((key !== this.lastKey && now - this.lastSent > 30) || now - this.lastSent > 50) {
       this.send({ t: 'min', i });

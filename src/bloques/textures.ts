@@ -1,12 +1,10 @@
 // Texturas de bloques dibujadas por código (16 x 16 píxeles, estilo pixel art), con su mapa de relieve.
 // Todo se genera en el dispositivo: no hay imágenes externas y funciona sin conexión.
 import * as THREE from 'three';
+import { COLORES, type Tex } from './voxel.ts';
 
-export type TexName =
-  | 'grass' | 'grassSide' | 'dirt' | 'stone' | 'cobble' | 'planks' | 'log' | 'logTop' | 'leaves'
-  | 'sand' | 'crate' | 'metal' | 'metalDark' | 'gold' | 'brick' | 'glow'
-  | 'gravel' | 'oreCoal' | 'oreIron' | 'oreGold' | 'oreDiamond' | 'bedrock' | 'tableTop' | 'tableSide' | 'torch' | 'furnace' | 'furnaceTop'
-  | 'furnaceOn' | 'chest' | 'chestTop' | 'oreEmerald' | 'snow' | 'snowSide';
+/** Texturas: las de los bloques del mundo y algunas más para objetos sueltos. */
+export type TexName = Tex | 'crate' | 'metalDark' | 'glow';
 
 const N = 16;
 type RGB = [number, number, number];
@@ -24,7 +22,7 @@ const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] 
 interface Px { c: RGB; h: number; a?: number }
 type Painter = (x: number, y: number, r: () => number) => Px;
 
-const PAINT: Record<TexName, Painter> = {
+const PAINT: Partial<Record<TexName, Painter>> & Record<'grass' | 'dirt' | 'stone' | 'cobble' | 'planks' | 'log' | 'sand' | 'snow' | 'metal', Painter> = {
   grass: (_x, _y, r) => {
     const v = r();
     // Tonos cercanos entre sí: de lejos el césped se ve liso, sin el "ruido" de píxeles muy distintos
@@ -178,6 +176,97 @@ const PAINT: Record<TexName, Painter> = {
     return rim ? { c: shade([96, 66, 34], 0.9), h: 1 } : { c: shade(p.c, 0.9), h: p.h };
   },
 };
+/** Pintores de los bloques nuevos. */
+Object.assign(PAINT, {
+  glass: (x: number, y: number): Px => {
+    const edge = x === 0 || y === 0 || x === 15 || y === 15;
+    const streak = (x + y === 6 || x + y === 7 || x + y === 20) && x > 1 && y > 1 && x < 14 && y < 14;
+    if (edge) return { c: [206, 226, 232], h: 1 };
+    if (streak) return { c: [240, 250, 252], h: 0.6 };
+    return { c: [0, 0, 0], h: 0, a: 0 };
+  },
+  stoneBricks: (x: number, y: number, r: () => number): Px => {
+    const row = Math.floor(y / 8), joint = y % 8 === 7 || (x + (row % 2) * 8) % 16 === 15;
+    return { c: joint ? [92, 94, 96] : shade([128, 130, 132], 0.92 + r() * 0.12), h: joint ? 0 : 0.7 + r() * 0.2 };
+  },
+  crackedBricks: (x: number, y: number, r: () => number): Px => {
+    const crack = (x === 4 + Math.floor(y / 3) && y < 10) || (y === 12 && x > 8 && x < 14) || (x === 11 && y > 2 && y < 6);
+    return crack ? { c: [70, 72, 74], h: 0 } : PAINT.stoneBricks!(x, y, r);
+  },
+  carvedBricks: (x: number, y: number, r: () => number): Px => {
+    const frame = x === 0 || y === 0 || x === 15 || y === 15 || x === 1 || y === 14;
+    const d = Math.hypot(x - 7.5, y - 7.5), ring = d > 3.2 && d < 4.6;
+    return { c: frame ? [96, 98, 100] : ring ? [104, 106, 108] : shade([132, 134, 136], 0.94 + r() * 0.1), h: frame || ring ? 0.1 : 0.8 };
+  },
+  smoothStone: (x: number, y: number, r: () => number): Px => {
+    const edge = x === 0 || y === 0 || x === 15 || y === 15;
+    return { c: edge ? [128, 130, 132] : shade([170, 172, 174], 0.97 + r() * 0.05), h: edge ? 0.3 : 0.9 };
+  },
+  sandstone: (_x: number, y: number, r: () => number): Px => {
+    const band = y < 3 ? 0.92 : y > 12 ? 0.86 : (y % 4 === 0 ? 0.9 : 1);
+    return { c: shade([216, 200, 150], band * (0.97 + r() * 0.05)), h: band };
+  },
+  sandstoneTop: (_x: number, _y: number, r: () => number): Px => ({ c: shade([222, 206, 156], 0.96 + r() * 0.06), h: 0.6 }),
+  sandstoneSmooth: (_x: number, _y: number, r: () => number): Px => ({ c: shade([218, 202, 152], 0.98 + r() * 0.03), h: 0.8 }),
+  sandstoneCarved: (x: number, y: number, r: () => number): Px => {
+    const glyph = y > 4 && y < 11 && ((x === 4 || x === 11) || (y === 5 || y === 10) && x > 4 && x < 11 || (x === 7 || x === 8) && y === 8);
+    return glyph ? { c: [168, 150, 104], h: 0 } : PAINT.sandstone!(x, y, r);
+  },
+  lantern: (x: number, y: number, r: () => number): Px => {
+    const bar = x === 0 || x === 15 || y === 0 || y === 15 || x === 7 || x === 8 || y === 7 || y === 8;
+    if (bar) return { c: [70, 64, 58], h: 1 };
+    const d = Math.hypot(x - 7.5, y - 7.5);
+    return { c: mix([255, 236, 160], [255, 170, 60], Math.min(1, d / 8 + r() * 0.15)), h: 0.4 };
+  },
+  blockDiamond: (x: number, y: number, r: () => number): Px => {
+    const edge = x === 0 || y === 0 || x === 15 || y === 15, facet = (x + y) % 6 === 0 || (x - y + 16) % 6 === 0;
+    return { c: edge ? [52, 168, 160] : facet ? [196, 255, 250] : shade([110, 232, 222], 0.94 + r() * 0.08), h: edge ? 0.2 : 0.8 };
+  },
+  blockEmerald: (x: number, y: number, r: () => number): Px => {
+    const edge = x === 0 || y === 0 || x === 15 || y === 15, gem = (x % 5 === 2 && y % 5 === 2);
+    return { c: edge ? [20, 120, 60] : gem ? [180, 255, 200] : shade([52, 200, 100], 0.92 + r() * 0.1), h: edge ? 0.2 : 0.8 };
+  },
+  blockCoal: (_x: number, _y: number, r: () => number): Px => { const v = r(); return { c: v < 0.2 ? [56, 56, 60] : [28, 28, 30], h: v }; },
+  clay: (_x: number, _y: number, r: () => number): Px => ({ c: shade([160, 166, 178], 0.95 + r() * 0.07), h: 0.6 }),
+  terracotta: (_x: number, _y: number, r: () => number): Px => ({ c: shade([152, 94, 67], 0.95 + r() * 0.07), h: 0.6 }),
+  boneSide: (x: number, _y: number, r: () => number): Px => ({ c: shade([230, 226, 206], x % 5 === 0 ? 0.88 : 0.97 + r() * 0.04), h: x % 5 === 0 ? 0.2 : 0.8 }),
+  boneTop: (x: number, y: number, r: () => number): Px => {
+    const d = Math.hypot(x - 7.5, y - 7.5);
+    return { c: shade([230, 226, 206], d < 3 ? 0.8 : Math.floor(d) % 3 === 0 ? 0.9 : 0.98 + r() * 0.03), h: d < 3 ? 0.2 : 0.8 };
+  },
+  flowerRed: (x: number, y: number): Px => flower(x, y, [200, 40, 44], [250, 110, 100]),
+  flowerYellow: (x: number, y: number): Px => flower(x, y, [240, 196, 30], [255, 236, 120]),
+  flowerBlue: (x: number, y: number): Px => flower(x, y, [70, 110, 220], [150, 180, 255]),
+});
+/** Flor: tallo verde y corola de color; lo demás, transparente. */
+function flower(x: number, y: number, c: RGB, light: RGB): Px {
+  if (x >= 7 && x <= 8 && y >= 8) return { c: [58, 120, 40], h: 1 };
+  if ((x === 5 || x === 10) && y === 11) return { c: [70, 140, 48], h: 1 };
+  const d = Math.hypot(x - 7.5, y - 5.5);
+  if (d < 1.2) return { c: [250, 220, 90], h: 1 };
+  if (d < 3.4) return { c: d < 2.2 ? light : c, h: 1 };
+  return { c: [0, 0, 0], h: 0, a: 0 };
+}
+/** Bloques de color (lana, terracota y vidrio teñido): el pintor sale del nombre, p. ej. "wool14". */
+function colorPainter(name: string): Painter | undefined {
+  const m = /^(wool|terra|glassC)(\d+)$/.exec(name);
+  if (!m) return undefined;
+  const base = COLORES[Number(m[2])]?.rgb ?? [200, 200, 200];
+  if (m[1] === 'wool') return (x, y, r) => {
+    const fiber = ((x * 3 + y * 5) % 7 === 0) || ((x * 5 + y * 2) % 9 === 0);
+    return { c: shade(base, (fiber ? 0.86 : 1) * (0.94 + r() * 0.1)), h: fiber ? 0.3 : 0.7 + r() * 0.2 };
+  };
+  if (m[1] === 'terra') return (_x, _y, r) => ({ c: shade(mix(base, [152, 94, 67], 0.35), 0.95 + r() * 0.06), h: 0.6 });
+  return (x, y) => {
+    const edge = x === 0 || y === 0 || x === 15 || y === 15;
+    const dot = (x * 7 + y * 5) % 6 === 0 && x > 1 && y > 1 && x < 14 && y < 14;
+    if (edge) return { c: shade(base, 0.8), h: 1 };
+    if (dot) return { c: mix(base, [255, 255, 255], 0.25), h: 0.6 };
+    return { c: [0, 0, 0], h: 0, a: 0 };
+  };
+}
+const painterOf = (name: TexName): Painter => PAINT[name] ?? colorPainter(name) ?? PAINT.stone;
+const seedOf = (name: TexName) => SEED[name as keyof typeof SEED] ?? [...name].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7) % 100000;
 /** Mineral: piedra con manchas de color. */
 function ore(x: number, y: number, r: () => number, color: RGB, k: number): Px {
   const spot = ((x * k + y * 3) % 13 < 3 && (x + y * k) % 5 < 3) || ((x * 3 + y * k) % 17 < 2);
@@ -185,12 +274,12 @@ function ore(x: number, y: number, r: () => number, color: RGB, k: number): Px {
   return PAINT.stone(x, y, r);
 }
 
-function paint(name: TexName, seed: number) {
-  const r = rng(seed);
+function paint(name: TexName, seed = seedOf(name)) {
+  const r = rng(seed), painter = painterOf(name);
   const color = new Uint8ClampedArray(new ArrayBuffer(N * N * 4)), height = new Float32Array(N * N);
   for (let y = 0; y < N; y++)
     for (let x = 0; x < N; x++) {
-      const p = PAINT[name](x, y, r), i = y * N + x;
+      const p = painter(x, y, r), i = y * N + x;
       color[i * 4] = clamp8(p.c[0]); color[i * 4 + 1] = clamp8(p.c[1]); color[i * 4 + 2] = clamp8(p.c[2]); color[i * 4 + 3] = (p.a ?? 1) * 255;
       height[i] = p.h;
     }
@@ -226,7 +315,7 @@ function tex(c: HTMLCanvasElement, srgb: boolean) {
   return t;
 }
 
-const SEED: Record<TexName, number> = {
+const SEED: Partial<Record<TexName, number>> = {
   grass: 11, grassSide: 12, dirt: 13, stone: 14, cobble: 15, planks: 16, log: 17, logTop: 18, leaves: 19,
   sand: 20, crate: 21, metal: 22, metalDark: 23, gold: 24, brick: 25, glow: 26,
   gravel: 27, oreCoal: 28, oreIron: 29, oreGold: 30, oreDiamond: 31, bedrock: 32, tableTop: 33, tableSide: 34, torch: 35, furnace: 36, furnaceTop: 37,
@@ -247,7 +336,7 @@ export function blockMat(name: TexName, opts: { repeat?: number; tint?: number; 
   const key = `${name}|${opts.repeat ?? 1}|${opts.tint ?? ''}|${opts.emissive ?? ''}`;
   let m = cache.get(key);
   if (m) return m;
-  const { color, height } = paint(name, SEED[name]);
+  const { color, height } = paint(name);
   const map = tex(canvasOf(color), true);
   const rep = opts.repeat ?? 1;
   map.repeat.set(rep, rep);
@@ -284,7 +373,7 @@ export function buildAtlas(names: TexName[]): Atlas {
   const icons = new Map<TexName, string>();
   names.forEach((name, i) => {
     pos.set(name, i);
-    const { color: c, height } = paint(name, SEED[name]);
+    const { color: c, height } = paint(name);
     const n = normalsOf(height, RELIEF[name] ?? 1);
     const cx = (i % cols) * CELL, cy = Math.floor(i / cols) * CELL;
     for (const [g, data] of [[gc, c], [gn, n]] as const) {

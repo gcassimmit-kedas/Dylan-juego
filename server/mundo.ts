@@ -3,7 +3,7 @@
 // Un mundo vacío se guarda 10 minutos en memoria por si alguien vuelve con el enlace; después desaparece.
 import { WebSocket } from 'ws';
 import { randomBytes } from 'node:crypto';
-import { newGame, addPlayer, removePlayer, step, place, craft, selectSlot, moveSlot, respawn, getPlayer, verityCommand, isMod, boxMove, getBox, type Game, type Look, type ModId, type VerityCmd } from '../src/bloques/game.ts';
+import { newGame, addPlayer, removePlayer, step, place, craft, selectSlot, moveSlot, respawn, getPlayer, verityCommand, isMod, boxMove, getBox, gridPut, gridTake, gridFill, gridCraft, setGridSize, armorEquip, armorTake, creativeGive, creativeTrash, type Game, type Look, type ModId, type VerityCmd } from '../src/bloques/game.ts';
 import { encodeSnapshot, clampMInput, isLook, MAX_PLAYERS, TICK_HZ, type MClientMsg, type MServerMsg, type WorldInfo } from '../src/bloques/protocol.ts';
 import { randomServerName, roomPaused, reportsToKick } from '../src/shooter/protocol.ts';
 
@@ -134,6 +134,19 @@ export function onWorldMessage(c: MClient, m: MClientMsg, save: (entry: object) 
     case 'mclose': c.open = null; return true;
     case 'mbox': if (g && (m.op === 'put' || m.op === 'take')) boxMove(g, c.pid, Math.floor(Number(m.x)), Math.floor(Number(m.y)), Math.floor(Number(m.z)), m.op, Math.floor(Number(m.i))); return true;
     case 'mreport': if (typeof m.pid === 'string') report(c, m.pid, save); return true;
+    case 'mgrid': {
+      if (!g) return true;
+      const n = (v: unknown) => Math.floor(Number(v));
+      if (m.op === 'put') gridPut(g, c.pid, n(m.from), n(m.cell), !!m.all);
+      else if (m.op === 'take') gridTake(g, c.pid, n(m.cell));
+      else if (m.op === 'fill' && typeof m.r === 'string') gridFill(g, c.pid, m.r);
+      else if (m.op === 'craft') gridCraft(g, c.pid, !!m.all);
+      else if (m.op === 'size') setGridSize(g, c.pid, n(m.size));
+      return true;
+    }
+    case 'marmor': if (g) { const i = Math.floor(Number(m.i)); if (m.op === 'equip') armorEquip(g, c.pid, i); else if (m.op === 'take') armorTake(g, c.pid, i); } return true;
+    case 'mgive': if (g) creativeGive(g, c.pid, Math.floor(Number(m.id))); return true;
+    case 'mtrash': if (g) creativeTrash(g, c.pid, Math.floor(Number(m.i))); return true;
   }
   return false;
 }

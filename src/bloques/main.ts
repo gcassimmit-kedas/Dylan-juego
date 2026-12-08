@@ -8,19 +8,20 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { World, generate, spawnPoint, raycast, moveBody, BLOCKS, B, USABLE, lightOf, unkey, CHUNK, type Tex, type Body } from './voxel.ts';
-import { newGame, addPlayer, step, place, craft, selectSlot, moveSlot, respawn, lookDir, sunLight, isNight, dayPhase, stationsNear, verityCommand, boxMove, getBox, FURNACE, type Box,
-  walkSpeed, jumpSpeed, MODS, MOD_INFO, MAX_HP, MAX_FOOD, EYE, REACH, type Game, type GEvent, type Look, type MobKind, type ModId, type VerityCmd } from './game.ts';
+import { newGame, addPlayer, step, place, selectSlot, moveSlot, respawn, lookDir, sunLight, isNight, dayPhase, stationsNear, verityCommand, boxMove, getBox, FURNACE, type Box,
+  walkSpeed, jumpSpeed, MODS, MOD_INFO, MAX_HP, MAX_FOOD, EYE, REACH, type Game, type GEvent, type Look, type MobKind, type ModId, type VerityCmd,
+  gridPut, gridTake, gridFill, gridCraft, setGridSize, armorEquip, armorTake, creativeGive, creativeTrash, isAnimal } from './game.ts';
 import { verity } from './verity.ts';
-import { ITEMS, RECIPES, HOTBAR, SLOTS, count, cannotCraft, itemName, toolId, SMELT, FUEL, SMELT_SECONDS, type Slot, type Station, type Recipe } from './items.ts';
+import { ITEMS, RECIPES, HOTBAR, SLOTS, count, itemName, toolId, SMELT, FUEL, SMELT_SECONDS, matchGrid, recipeLayout, GRID_CELLS, ARMOR_PIECES, armorId, I, type Slot, type Station, type Recipe, type RecipeCat } from './items.ts';
 import type { IconName } from '../ui/icons.ts';
-import { MOB_KINDS, type NetP, type WorldInfo } from './protocol.ts';
+import { MOB_KINDS, type NetP, type WorldInfo, type MClientMsg } from './protocol.ts';
 import { WorldNet } from './net.ts';
 import { meshChunk, type MeshData } from './mesher.ts';
 import MeshWorker from './mesh.worker.ts?worker&inline';
 import type { MeshResult, Packed } from './mesh.worker.ts';
 import { buildAtlas, setAnisotropy, type TexName } from './textures.ts';
 import { itemIcon, itemModel } from './itemart.ts';
-import { makePerson, animatePerson, makeSpider, animateSpider, MOB_LOOKS, type Person, type Spider } from './models.ts';
+import { makePerson, animatePerson, makeSpider, animateSpider, MOB_LOOKS, makeAnimal, animateAnimal, dressArmor, type Person, type Spider, type Animal, type AnimalKind } from './models.ts';
 import { fpInput, applyLook } from './controls.ts';
 import { sfx, unlock, isMuted, setMuted } from '../shooter/audio.ts';
 import { normalizeForFilter } from '../shooter/moderation.ts';
@@ -235,8 +236,11 @@ let myId = 'p1';
 let yaw = Math.PI, pitch = 0;
 let playing = false, paused = false;
 /** Mi estado (en solo, el de la partida; en línea, mi predicción local y lo que dice el servidor). */
-let me: { body: Body; hp: number; alive: boolean; inv: Slot[]; sel: number; mine: [number, number, number, number] | null; food: number } =
-  { body: { x: 48, y: 40, z: 48, vx: 0, vy: 0, vz: 0, onGround: false, fallFrom: 40 }, hp: MAX_HP, alive: true, inv: [], sel: 0, mine: null, food: MAX_FOOD };
+interface Me { body: Body; hp: number; alive: boolean; inv: Slot[]; sel: number; mine: [number, number, number, number] | null; food: number; grid: Slot[]; gridSize: 2 | 3; armor: Slot[] }
+const emptyMe = (body: Body): Me => ({ body, hp: MAX_HP, alive: true, inv: [], sel: 0, mine: null, food: MAX_FOOD, grid: Array(9).fill(null), gridSize: 2, armor: [null, null, null, null] });
+let me: Me = emptyMe({ x: 48, y: 40, z: 48, vx: 0, vy: 0, vz: 0, onGround: false, fallFrom: 40 });
+/** Volar (solo en modo creativo): se activa pulsando saltar dos veces o con el botón de volar. */
+let flyOn = false;
 /** Mods del mundo en el que se juega. */
 let worldMods = new Set<ModId>();
 const hasMod = (m: ModId) => worldMods.has(m);
@@ -255,7 +259,13 @@ const keys = new Set<string>();
 const mouse = { down: false };
 let sens = Number(readStr('bloques.sensibilidad')) || 1;
 let moveStick: { id: number; ox: number; oy: number; dx: number; dy: number } | null = null, lookId: number | null = null, lookX = 0, lookY = 0;
-let breakTouch: number | null = null, jumpHold = 0;
+let breakTouch: number | null = null, jumpHold = 0, downHold = false, upHold = false, lastSpace = 0;
+function setFly(v: boolean) {
+  flyOn = v && hasMod('creativo');
+  $('flyBtn').setAttribute('aria-pressed', String(flyOn));
+  $('downBtn').hidden = !flyOn;
+  if (playing) toast(flyOn ? 'Volando: saltar sube, bajar baja' : 'Has dejado de volar');
+}
 const stickEl = $('stickL'), breakBtn = $('breakBtn');
 const STICK_R = 50;
 const locked = () => document.pointerLockElement === canvas;
@@ -280,7 +290,11 @@ addEventListener('keydown', (e) => {
   if ((e.code === 'KeyT' || e.code === 'Enter') && !inMenu()) { e.preventDefault(); openVerity(); return; }
   if (inMenu()) return;
   keys.add(e.code);
-  if (e.code === 'Space') e.preventDefault();
+  if (e.code === 'Space') {
+    e.preventDefault();
+    // Modo creativo: pulsar saltar dos veces seguidas activa o quita el vuelo
+    if (!e.repeat && hasMod('creativo')) { const t = performance.now(); if (t - lastSpace < 320) { setFly(!flyOn); lastSpace = 0; } else lastSpace = t; }
+  }
   const n = Number(e.key);
   if (n >= 1 && n <= 9) chooseSlot(n - 1);
 });
@@ -325,7 +339,7 @@ canvas.addEventListener('pointermove', (e) => {
   }
 });
 function releaseTouches() {
-  moveStick = null; lookId = null; breakTouch = null; mouse.down = false;
+  moveStick = null; lookId = null; breakTouch = null; mouse.down = false; downHold = false; upHold = false;
   stickEl.classList.remove('on'); (stickEl.firstElementChild as HTMLElement).style.transform = '';
   breakBtn.classList.remove('on');
 }
@@ -345,8 +359,12 @@ breakBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); unlock(); 
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
   breakBtn.addEventListener(ev, (e) => { if ((e as PointerEvent).pointerId === breakTouch) { breakTouch = null; breakBtn.classList.remove('on'); } });
 $('placeBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); doPlace(); });
-$('jumpBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); jumpHold = 0.25; });
-for (const b of ['breakBtn', 'placeBtn', 'jumpBtn']) $(b).addEventListener('contextmenu', (e) => e.preventDefault());
+$('jumpBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); jumpHold = 0.25; upHold = true; });
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave'] as const) $('jumpBtn').addEventListener(ev, () => { upHold = false; });
+$('flyBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); setFly(!flyOn); });
+$('downBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); downHold = true; });
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave'] as const) $('downBtn').addEventListener(ev, () => { downHold = false; });
+for (const b of ['breakBtn', 'placeBtn', 'jumpBtn', 'flyBtn', 'downBtn']) $(b).addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('pointerlockchange', () => {
   if (!locked() && playing && !inMenu()) setPaused(true); // al soltar el ratón con Esc se abre la pausa
 });
@@ -355,7 +373,7 @@ let padPrev: boolean[] = [];
 const padState = (): Gamepad | null => [...(navigator.getGamepads?.() ?? [])].find((g): g is Gamepad => !!g && g.connected) ?? null;
 const DZ = (v: number) => (Math.abs(v) < 0.15 ? 0 : v);
 let padPlace = false;
-interface Inp { mx: number; mz: number; jump: boolean; attack: boolean; yaw: number; pitch: number }
+interface Inp { mx: number; mz: number; jump: boolean; attack: boolean; yaw: number; pitch: number; down: boolean; fly: boolean }
 function readInput(dt: number): Inp {
   let sx = 0, sy = 0;
   if (keys.has('KeyD') || keys.has('ArrowRight')) sx += 1;
@@ -376,7 +394,9 @@ function readInput(dt: number): Inp {
     if (g.buttons[0]?.pressed) jump = true;
   }
   const f = fpInput(yaw, sx, sy, false);
-  return { mx: f.moveX, mz: f.moveZ, jump, attack, yaw, pitch };
+  const fly = flyOn && hasMod('creativo');
+  const down = fly && (keys.has('ShiftLeft') || keys.has('ShiftRight') || downHold);
+  return { mx: f.moveX, mz: f.moveZ, jump: fly ? jump || upHold : jump, attack, yaw, pitch, down, fly };
 }
 function pollPad() {
   const g = padState();
@@ -428,9 +448,11 @@ function doPlace() {
     placeSwing = 1;
   }
 }
-function doCraft(r: Recipe) {
-  if (mode === 'solo' && game) { if (craft(game, myId, r.id)) flushEvents(game.events.splice(0)); }
-  else net.send({ t: 'mcraft', r: r.id });
+/** Hace una acción del inventario: en solitario, sobre la partida local; en línea, se la pide al servidor (que manda). */
+function act(local: (g: Game) => unknown, msg: MClientMsg) {
+  if (mode === 'solo' && game) { local(game); flushEvents(game.events.splice(0)); syncSolo(); }
+  else net.send(msg);
+  renderInventory(); hudKey = '';
 }
 function doSwap(a: number, b: number) {
   if (mode === 'solo' && game) moveSlot(game, myId, a, b);
@@ -470,7 +492,7 @@ function slotHtml(s: Slot, key?: number) {
 }
 let hudKey = '';
 function hud() {
-  const key = `${me.hp}|${me.food}|${hasMod('supervivencia')}|${me.sel}|${me.inv.map((s) => (s ? `${s.id}:${s.n}` : '')).join(',')}`;
+  const key = `${me.hp}|${me.food}|${hasMod('supervivencia')}|${hasMod('creativo')}|${me.sel}|${me.inv.map((s) => (s ? `${s.id}:${s.n}` : '')).join(',')}|${me.gridSize}|${me.grid.map((s) => (s ? `${s.id}:${s.n}` : '')).join(',')}|${me.armor.map((s) => s?.id ?? 0).join(',')}`;
   if (key === hudKey) return;
   hudKey = key;
   [...heartsEl.children].forEach((h, i) => {
@@ -480,7 +502,9 @@ function hud() {
   heartsEl.classList.toggle('low', me.hp > 0 && me.hp <= 6);
   heartsEl.setAttribute('aria-valuenow', String(me.hp));
   heartsEl.setAttribute('aria-label', `Vida: ${me.hp / 2} de 10 corazones`);
-  foodEl.hidden = !hasMod('supervivencia');
+  foodEl.hidden = !hasMod('supervivencia') || hasMod('creativo');
+  heartsEl.hidden = hasMod('creativo'); // en creativo no se recibe daño
+  $('flyBtn').hidden = !hasMod('creativo');
   [...foodEl.children].forEach((f, i) => { const v = me.food - i * 2; f.className = `f${v >= 2 ? '' : v === 1 ? ' half' : ' empty'}`; });
   foodEl.setAttribute('aria-valuenow', String(me.food));
   foodEl.setAttribute('aria-label', `Hambre: ${me.food / 2} de 10`);
@@ -508,7 +532,7 @@ function renderClock() {
   clockText.textContent = night ? 'Noche' : 'Día';
   if (playing && changed) {
     if (night) banner('Cae la noche', 'Cuidado', 'Salen los monstruos. Refúgiate o enciende antorchas.');
-    else banner('Amanece', 'Nuevo día', 'Los zombis y esqueletos arden al sol.');
+    else banner('Amanece', 'Nuevo día', 'Los monstruos se van. Es buen momento para cazar y explorar.');
   }
 }
 function renderMute() {
@@ -532,48 +556,164 @@ function nearStations(): Set<Station> {
   // En línea se calcula igual con el mundo y la posición propios (el servidor lo vuelve a comprobar)
   return stationsNear({ world } as unknown as Game, { body: me.body } as unknown as Parameters<typeof stationsNear>[1]);
 }
+const CAT_NAME: Record<RecipeCat | 'todo' | 'creativo', string> = {
+  todo: 'Todo', basico: 'Básico', herramientas: 'Herramientas', armaduras: 'Armaduras', combate: 'Combate', bloques: 'Bloques', colores: 'Colores', creativo: 'Creativo',
+};
+let bookTab: RecipeCat | 'todo' | 'creativo' = 'todo';
+const ARMOR_LABEL = ['Casco', 'Peto', 'Perneras', 'Botas'];
+/** Materiales que faltan para una receta (contando lo que ya está en la cuadrícula). */
+function missingFor(r: Recipe): boolean {
+  const have = new Map<number, number>();
+  for (const s of [...me.inv, ...me.grid]) if (s) have.set(s.id, (have.get(s.id) ?? 0) + s.n);
+  return r.needs.some(([id, n]) => (have.get(id) ?? 0) < n);
+}
+/** Lo que sale con lo que hay ahora en la cuadrícula (se calcula igual que en el servidor). */
+function gridOutput(): Recipe | null {
+  const cells = GRID_CELLS[me.gridSize] as readonly number[];
+  return matchGrid(me.grid.map((s, i) => (s && cells.includes(i) ? s.id : null)));
+}
+// Retrato del personaje con su armadura (un renderizador pequeño que se reutiliza)
+let portraitR: THREE.WebGLRenderer | null = null, portraitKey = '';
+const portraitScene = new THREE.Scene(), portraitCam = new THREE.PerspectiveCamera(28, 96 / 177, 0.1, 50);
+portraitScene.add(new THREE.HemisphereLight(0xfff4e0, 0x3a4a2a, 1.6));
+{ const key = new THREE.DirectionalLight(0xfff1d6, 2.6); key.position.set(2.5, 4, 3.5); portraitScene.add(key); }
+portraitCam.position.set(1.1, 1.3, 5.6); portraitCam.lookAt(0, 0.95, 0);
+function armorMats(arm: (Slot | number)[]): number[] {
+  return arm.map((a) => { const id = typeof a === 'number' ? a : a?.id ?? 0; return ITEMS.get(id)?.armor?.mat ?? -1; });
+}
+function renderPortrait() {
+  const key = `${myLook}|${armorMats(me.armor).join(',')}`;
+  if (key === portraitKey) return;
+  portraitKey = key;
+  try {
+    portraitR ??= new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    portraitR.setPixelRatio(1); portraitR.setSize(192, 354, false); portraitR.toneMapping = THREE.ACESFilmicToneMapping;
+    const p = makePerson(myLook);
+    dressArmor(p, armorMats(me.armor));
+    p.root.rotation.y = 0.35;
+    portraitScene.add(p.root);
+    portraitR.render(portraitScene, portraitCam);
+    $<HTMLImageElement>('invPortrait').src = portraitR.domElement.toDataURL('image/png');
+    portraitScene.remove(p.root);
+  } catch { /* sin WebGL extra: se queda sin retrato */ }
+}
+function slotEl(s: Slot, label: string, onClick: (ev: MouseEvent) => void, cls = '') {
+  const b = document.createElement('button');
+  b.className = `slot${cls ? ' ' + cls : ''}`;
+  b.innerHTML = slotHtml(s);
+  b.setAttribute('aria-label', `${label}: ${s ? `${itemName(s.id)}${s.n > 1 ? `, ${s.n}` : ''}` : 'vacía'}`);
+  b.addEventListener('click', onClick);
+  return b;
+}
 function renderInventory() {
+  const creative = hasMod('creativo');
+  // Armadura: casillas a la izquierda (con la silueta de la pieza cuando están vacías)
+  const armorEl = $('armorSlots');
+  armorEl.innerHTML = '';
+  ARMOR_PIECES.forEach((piece, k) => {
+    const s = me.armor[k] ?? null;
+    const b = slotEl(s, ARMOR_LABEL[k], () => {
+      const pk = picked !== null ? me.inv[picked] : null;
+      if (picked !== null && pk && ITEMS.get(pk.id)?.armor?.piece === k) { const i = picked; picked = null; act((g) => armorEquip(g, myId, i), { t: 'marmor', op: 'equip', i }); return; }
+      if (picked !== null) { toast(`Ahí solo va ${ARMOR_LABEL[k].toLowerCase()}`); return; }
+      if (s) act((g) => armorTake(g, myId, k), { t: 'marmor', op: 'take', i: k });
+    });
+    if (!s) b.innerHTML = `<img class="ghost-ic" src="${itemIcon(armorId(piece, 'hierro'), atlas)}" alt="" />`;
+    armorEl.appendChild(b);
+  });
+  renderPortrait();
+  // Cuadrícula de crafteo (2 x 2 o 3 x 3) y resultado
+  const gridEl = $('craftGrid');
+  gridEl.innerHTML = '';
+  gridEl.classList.toggle('big', me.gridSize === 3);
+  for (const cell of GRID_CELLS[me.gridSize]) {
+    const s = me.grid[cell] ?? null;
+    gridEl.appendChild(slotEl(s, `Cuadrícula, casilla ${cell + 1}`, (ev) => {
+      if (picked !== null) {
+        const from = picked, all = ev.shiftKey;
+        act((g) => gridPut(g, myId, from, cell, all), { t: 'mgrid', op: 'put', from, cell, all });
+        if (!me.inv[from]) picked = null;
+        return;
+      }
+      if (s) act((g) => gridTake(g, myId, cell), { t: 'mgrid', op: 'take', cell });
+    }));
+  }
+  const out = gridOutput();
+  const outEl = $('craftOut');
+  outEl.innerHTML = out ? slotHtml({ id: out.out, n: out.n }) : '';
+  outEl.classList.toggle('ready', !!out);
+  outEl.setAttribute('aria-label', out ? `Fabricar ${itemName(out.out)}${out.n > 1 ? ` (${out.n})` : ''}` : 'Resultado: vacío');
+  ($('craftAll') as HTMLButtonElement).disabled = !out;
+  $('craftTitle').textContent = me.gridSize === 3 ? 'Mesa de crafteo' : 'Crafteo';
+  // Inventario
   const grid = $('invGrid'), hot = $('invHotbar');
   grid.innerHTML = ''; hot.innerHTML = '';
   for (let i = 0; i < SLOTS; i++) {
-    const s = me.inv[i] ?? null, b = document.createElement('button');
-    b.className = `slot${picked === i ? ' pick' : ''}${i === me.sel ? ' on' : ''}`;
-    b.innerHTML = slotHtml(s);
-    b.setAttribute('aria-label', `${i < HOTBAR ? `Barra rápida ${i + 1}` : `Mochila ${i - HOTBAR + 1}`}: ${s ? `${itemName(s.id)}${s.n > 1 ? `, ${s.n}` : ''}` : 'vacía'}`);
-    b.addEventListener('click', () => {
+    const s = me.inv[i] ?? null;
+    const b = slotEl(s, i < HOTBAR ? `Barra rápida ${i + 1}` : `Mochila ${i - HOTBAR + 1}`, () => {
       if (picked === null) { if (s) { picked = i; renderInventory(); } return; }
       const a = picked; picked = null;
       if (a !== i) doSwap(a, i); else renderInventory();
-    });
+    }, `${picked === i ? 'pick' : ''}${i === me.sel ? ' on' : ''}`);
     (i < HOTBAR ? hot : grid).appendChild(b);
   }
-  const near = nearStations();
-  $('stations').innerHTML = `Cerca: ${near.has('mesa') ? '<b>mesa de crafteo</b>' : 'sin mesa de crafteo'} · ${near.has('horno') ? '<b>horno</b>' : 'sin horno'}`;
+  $('trashBtn').hidden = !creative;
+  ($('trashBtn') as HTMLButtonElement).disabled = picked === null;
+  // Libro de recetas (y, en creativo, todos los objetos)
+  const tabs = $('bookTabs');
+  tabs.innerHTML = '';
+  const cats: (RecipeCat | 'todo' | 'creativo')[] = ['todo', 'basico', 'herramientas', 'armaduras', 'combate', 'bloques', 'colores', ...(creative ? ['creativo' as const] : [])];
+  if (!cats.includes(bookTab)) bookTab = 'todo';
+  for (const c of cats) {
+    const b = document.createElement('button');
+    b.textContent = CAT_NAME[c];
+    b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(c === bookTab));
+    b.addEventListener('click', () => { bookTab = c; renderInventory(); });
+    tabs.appendChild(b);
+  }
   const list = $('recipes');
   list.innerHTML = '';
-  const sorted = [...RECIPES].sort((a, b) => Number(!!cannotCraft(me.inv, a, near)) - Number(!!cannotCraft(me.inv, b, near)));
-  for (const r of sorted) {
-    const why = cannotCraft(me.inv, r, near);
+  list.classList.toggle('grid', bookTab === 'creativo');
+  if (bookTab === 'creativo') {
+    $('stations').textContent = 'Toca un objeto para coger un montón. Aquí están también los huevos de generación.';
+    const cg = document.createElement('div'); cg.className = 'creative-grid';
+    for (const def of ITEMS.values()) {
+      cg.appendChild(slotEl({ id: def.id, n: 1 }, `Coger ${def.name}`, () => act((g) => creativeGive(g, myId, def.id), { t: 'mgive', id: def.id })));
+    }
+    list.appendChild(cg);
+    return;
+  }
+  $('stations').innerHTML = me.gridSize === 3 ? 'En la <b>mesa de crafteo</b>: cuadrícula de 3 x 3.' : 'En el inventario: cuadrícula de 2 x 2. Para las recetas grandes, usa una mesa de crafteo.';
+  const shown = RECIPES.filter((r) => bookTab === 'todo' || r.cat === bookTab)
+    .map((r) => ({ r, why: r.station === 'mesa' && me.gridSize !== 3 ? 'Necesita la mesa de crafteo' : missingFor(r) ? 'Te faltan materiales' : '' }))
+    .sort((a, b) => Number(!!a.why) - Number(!!b.why));
+  for (const { r, why } of shown) {
     const el = document.createElement('div');
     el.className = `recipe${why ? ' off' : ''}`;
-    const needs = r.needs.map(([id, n]) => `<span class="${count(me.inv, id) < n ? 'miss' : ''}"><img src="${itemIcon(id, atlas)}" alt="" />${n} ${itemName(id)}</span>`).join('');
+    const needs = r.needs.map(([id, n]) => `<span class="${count([...me.inv, ...me.grid], id) < n ? 'miss' : ''}"><img src="${itemIcon(id, atlas)}" alt="" />${n} ${itemName(id)}</span>`).join('');
     el.innerHTML = `<img src="${itemIcon(r.out, atlas)}" alt="" /><div><div class="t"></div><div class="needs">${needs}</div>${why ? '<div class="why"></div>' : ''}</div>`;
     el.querySelector('.t')!.textContent = `${itemName(r.out)}${r.n > 1 ? ` x${r.n}` : ''}`;
     if (why) el.querySelector('.why')!.textContent = why;
     const b = document.createElement('button');
-    b.textContent = 'Fabricar';
+    b.textContent = 'Colocar';
     b.disabled = !!why;
-    b.setAttribute('aria-label', `Fabricar ${itemName(r.out)}`);
-    b.addEventListener('click', () => doCraft(r));
+    b.setAttribute('aria-label', `Colocar en la cuadrícula: ${itemName(r.out)}`);
+    b.addEventListener('click', () => { picked = null; act((g) => gridFill(g, myId, r.id), { t: 'mgrid', op: 'fill', r: r.id }); });
     el.appendChild(b);
     list.appendChild(el);
   }
 }
+$('craftOut').addEventListener('click', () => { if (gridOutput()) act((g) => gridCraft(g, myId), { t: 'mgrid', op: 'craft' }); });
+$('craftAll').addEventListener('click', () => { if (gridOutput()) act((g) => gridCraft(g, myId, true), { t: 'mgrid', op: 'craft', all: true }); });
+$('trashBtn').addEventListener('click', () => { if (picked === null) return; const i = picked; picked = null; act((g) => creativeTrash(g, myId, i), { t: 'mtrash', i }); });
 function toggleInventory() { if ($('inventory').hidden) openInventory(); else closeInventory(); }
 let atTable = false;
 function openInventory(table = false) {
   if (!playing || !me.alive) return;
   atTable = table;
+  // En la mesa, la cuadrícula grande de 3 x 3; en el inventario, la de 2 x 2
+  const size = table ? 3 : 2;
+  if (me.gridSize !== size) act((g) => setGridSize(g, myId, size), { t: 'mgrid', op: 'size', size });
   $('invKicker').textContent = table ? 'Usando' : 'Mochila';
   $('invTitle').textContent = table ? 'Mesa de crafteo' : 'Inventario';
   picked = null;
@@ -583,12 +723,18 @@ function openInventory(table = false) {
   renderInventory();
   $('invClose').focus({ preventScroll: true });
 }
-function closeInventory() { $('inventory').hidden = true; picked = null; lockPointer(); }
+function closeInventory() {
+  $('inventory').hidden = true; picked = null;
+  // Lo que quedó en la cuadrícula vuelve al inventario
+  if (me.grid.some((s) => s)) act((g) => gridTake(g, myId, -1), { t: 'mgrid', op: 'take', cell: -1 });
+  lockPointer();
+}
 $('invClose').addEventListener('click', closeInventory);
 
 // ---------- Escena: personajes, monstruos, flechas, selección ----------
 const persons = new Map<string, Person & { heldId: number | null }>();
-const mobViews = new Map<number, { kind: MobKind; p?: Person; s?: Spider; px: number; pz: number }>();
+const mobViews = new Map<number, { kind: MobKind; p?: Person; s?: Spider; a?: Animal; px: number; pz: number }>();
+const mobRoot = (v: { p?: Person; s?: Spider; a?: Animal }) => (v.p ?? v.s ?? v.a)!.root;
 const arrowGroup = new THREE.Group(); scene.add(arrowGroup);
 const arrowGeo = new THREE.BoxGeometry(0.05, 0.05, 0.6), arrowMat = new THREE.MeshStandardMaterial({ color: 0x8a6a42 });
 const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)), new THREE.LineBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.6 }));
@@ -622,6 +768,7 @@ function personFor(p: NetP) {
     v.label.scale.multiplyScalar(0.55);
     scene.add(v.label);
   }
+  dressArmor(v, armorMats(p.arm ?? [0, 0, 0, 0]));
   if (v.heldId !== p.held) {
     v.heldId = p.held;
     v.hand.clear();
@@ -639,7 +786,8 @@ function mobFor(id: number, kind: MobKind, x: number, y: number, z: number) {
   let v = mobViews.get(id);
   if (!v) {
     v = { kind, px: x, pz: z };
-    const root = kind === 'arana' ? (v.s = makeSpider()).root : (v.p = makePerson(MOB_LOOKS[kind])).root;
+    const root = isAnimal(kind) ? (v.a = makeAnimal(kind as AnimalKind)).root
+      : kind === 'arana' ? (v.s = makeSpider()).root : (v.p = makePerson(MOB_LOOKS[kind as 'zombi' | 'esqueleto' | 'sombra'])).root;
     if (kind === 'sombra') {
       // Más alta y con ojos que brillan en la oscuridad
       root.scale.set(1, 1.25, 1);
@@ -654,7 +802,7 @@ function mobFor(id: number, kind: MobKind, x: number, y: number, z: number) {
 }
 function clearScene() {
   for (const id of [...persons.keys()]) removePerson(id);
-  for (const v of mobViews.values()) scene.remove(v.p?.root ?? v.s!.root);
+  for (const v of mobViews.values()) scene.remove(mobRoot(v));
   mobViews.clear();
   arrowGroup.clear();
   for (const c of cracks) c.visible = false;
@@ -753,6 +901,7 @@ const overlay = $('overlay');
 function savedLook(): Look { return readStr('bloques.aspecto') === 'halcon' ? 'halcon' : 'coloso'; }
 function beginPlaying() {
   $('lobby').hidden = true; overlay.hidden = true; $('death').hidden = true; $('inventory').hidden = true;
+  flyOn = false; $('flyBtn').setAttribute('aria-pressed', 'false'); $('downBtn').hidden = true; portraitKey = '';
   document.body.classList.add('playing');
   playing = true;
   hudKey = ''; clockKey = '';
@@ -776,12 +925,14 @@ function startSolo(mods: ModId[] = chosenMods()) {
   loadWorld(game.world);
   syncSolo();
   beginPlaying();
-  banner('Bloques', mods.length ? `Mods: ${mods.map((m) => MOD_INFO[m].name).join(', ')}` : 'Mundo nuevo', 'Rompe un tronco para empezar. Mantén pulsado: cada bloque tarda su tiempo.');
+  banner('Bloques', mods.length ? `Mods: ${mods.map((m) => MOD_INFO[m].name).join(', ')}` : 'Mundo nuevo',
+    hasMod('creativo') ? 'Abre el inventario: en Creativo tienes todos los objetos. Pulsa saltar dos veces para volar.' : 'Rompe un tronco para empezar. Mantén pulsado: cada bloque tarda su tiempo.');
 }
 /** Copia el estado de la partida local a lo que se dibuja. */
 function syncSolo() {
   const g = game!, p = g.players[0];
-  me = { body: p.body, hp: p.hp, alive: p.alive, inv: p.inv, sel: p.sel, food: p.food, mine: p.mine && Number.isFinite(p.mine.need) ? [p.mine.x, p.mine.y, p.mine.z, Math.min(1, p.mine.t / p.mine.need)] : null };
+  me = { body: p.body, hp: p.hp, alive: p.alive, inv: p.inv, sel: p.sel, food: p.food, grid: p.grid, gridSize: p.gridSize, armor: p.armor,
+    mine: p.mine && Number.isFinite(p.mine.need) ? [p.mine.x, p.mine.y, p.mine.z, Math.min(1, p.mine.t / p.mine.need)] : null };
   others = [];
   mobs = g.mobs.map((m) => ({ id: m.id, kind: m.kind, x: m.body.x, y: m.body.y, z: m.body.z, yaw: m.yaw, hit: m.flash > 0 }));
   arrows = g.arrows.flatMap((a) => [a.x, a.y, a.z, a.vx, a.vy, a.vz]);
@@ -839,7 +990,7 @@ net.onJoined = () => {
   wd.applyEdits(net.edits);
   loadWorld(wd);
   const [sx, sy, sz] = spawnPoint(wd);
-  me = { body: { x: sx, y: sy, z: sz, vx: 0, vy: 0, vz: 0, onGround: false, fallFrom: 0 }, hp: MAX_HP, alive: true, inv: [], sel: 0, mine: null, food: MAX_FOOD };
+  me = emptyMe({ x: sx, y: sy, z: sz, vx: 0, vy: 0, vz: 0, onGround: false, fallFrom: 0 });
   firstSnap = true;
   document.body.classList.add('multi');
   $<HTMLInputElement>('inviteLink').value = inviteLink();
@@ -891,6 +1042,7 @@ function multiFrame(dt: number, inp: Inp) {
     me.alive = mine.alive;
   }
   me.inv = s.me.inv; me.food = s.me.food ?? MAX_FOOD;
+  me.grid = s.me.grid ?? me.grid; me.gridSize = s.me.gridSize ?? 2; me.armor = s.me.armor ?? me.armor;
   if (s.me.sel !== me.sel && performance.now() - lastSlotChange > 400) me.sel = s.me.sel;
   others = s.P.filter((p) => p.id !== myId);
   mobs = [];
@@ -899,15 +1051,16 @@ function multiFrame(dt: number, inp: Inp) {
   time = s.time;
   // Mi movimiento: predicción local con la misma física, y corrección suave hacia lo que dice el servidor
   const active = playing && !inMenu() && me.alive && !document.hidden;
-  const i = active ? inp : { mx: 0, mz: 0, jump: false, attack: false, yaw, pitch };
-  const ws = walkSpeed(worldMods);
-  if (me.alive) moveBody(world, me.body, i.mx * ws, i.mz * ws, i.jump, dt, 0.3, 1.8, jumpSpeed(worldMods));
+  const i = active ? inp : { mx: 0, mz: 0, jump: false, attack: false, yaw, pitch, down: false, fly: inp.fly };
+  const flying = hasMod('creativo') && i.fly;
+  const ws = walkSpeed(worldMods) * (flying ? 2 : 1);
+  if (me.alive) moveBody(world, me.body, i.mx * ws, i.mz * ws, i.jump, dt, 0.3, 1.8, jumpSpeed(worldMods), flying ? (i.jump ? 7 : i.down ? -7 : 0) : null);
   if (mine && me.alive) {
     const k = Math.min(1, dt * 1.2);
     me.body.x += (mine.x - me.body.x) * k; me.body.z += (mine.z - me.body.z) * k;
     if (Math.abs(mine.y - me.body.y) > 1.2) me.body.y += (mine.y - me.body.y) * k;
   }
-  net.sendInput(i.mx, i.mz, i.jump, i.attack, yaw, pitch);
+  net.sendInput(i.mx, i.mz, i.jump, i.attack, yaw, pitch, i.down, i.fly);
 }
 
 // Lista de mundos públicos
@@ -1176,7 +1329,7 @@ function frame(now: number) {
   if (mode === 'solo' && game && playing) {
     if (!paused && !document.hidden) {
       const p = game.players[0];
-      p.input = active ? inp : { mx: 0, mz: 0, jump: false, attack: false, yaw, pitch };
+      p.input = active ? inp : { mx: 0, mz: 0, jump: false, attack: false, yaw, pitch, fly: inp.fly };
       step(game, dt);
       for (const [i, b] of game.changes.splice(0)) applyChange(i, b);
       flushEvents(game.events.splice(0));
@@ -1233,7 +1386,7 @@ function frame(now: number) {
   for (const m of mobs) {
     live.add(m.id);
     const v = mobFor(m.id, m.kind, m.x, m.y, m.z);
-    const root = v.p?.root ?? v.s!.root;
+    const root = mobRoot(v);
     const k = Math.min(1, dt * 14);
     root.position.x += (m.x - root.position.x) * k; root.position.y += (m.y - root.position.y) * k; root.position.z += (m.z - root.position.z) * k;
     const speed = Math.hypot(root.position.x - v.px, root.position.z - v.pz) / Math.max(dt, 1e-3);
@@ -1245,9 +1398,10 @@ function frame(now: number) {
       if (m.kind === 'esqueleto') { v.p.armR.rotation.x = -1.5; v.p.armL.rotation.x = -1.3; v.p.armL.rotation.z = 0.4; }
       if (m.kind === 'sombra') { v.p.armL.rotation.x = 0; v.p.armR.rotation.x = 0; v.p.body.position.y = 0; }
       for (const mat of v.p.mats) mat.emissive.setRGB(m.hit ? 0.7 : 0, 0, 0);
-    } else animateSpider(v.s!, Math.min(speed, 5), dt, m.hit, reduceMotion.matches);
+    } else if (v.a) animateAnimal(v.a, Math.min(speed, 5), dt, now / 1000, m.hit, reduceMotion.matches);
+    else animateSpider(v.s!, Math.min(speed, 5), dt, m.hit, reduceMotion.matches);
   }
-  for (const [id, v] of mobViews) if (!live.has(id)) { scene.remove(v.p?.root ?? v.s!.root); mobViews.delete(id); }
+  for (const [id, v] of mobViews) if (!live.has(id)) { scene.remove(mobRoot(v)); mobViews.delete(id); }
   // Flechas
   while (arrowGroup.children.length < arrows.length / 6) arrowGroup.add(new THREE.Mesh(arrowGeo, arrowMat));
   arrowGroup.children.forEach((a, i) => {
@@ -1327,7 +1481,7 @@ Object.assign(window, {
 
 
 // ---------- Mods ----------
-const MOD_ICON: Record<ModId, IconName> = { terror: 'skull', supervivencia: 'tentTree', heroes: 'zap' };
+const MOD_ICON: Record<ModId, IconName> = { terror: 'skull', supervivencia: 'tentTree', heroes: 'zap', creativo: 'wandSparkles' };
 let pickedMods = new Set<ModId>((() => { try { return (JSON.parse(readStr('bloques.mods') || '[]') as string[]).filter((m): m is ModId => (MODS as string[]).includes(m)); } catch { return []; } })());
 const chosenMods = () => [...pickedMods];
 let modsDone: () => void = () => {};

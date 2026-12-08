@@ -72,6 +72,11 @@ import pointer from 'lucide-static/icons/pointer.svg?raw';
 import flame2 from 'lucide-static/icons/flame-kindling.svg?raw';
 import gamepad from 'lucide-static/icons/gamepad-2.svg?raw';
 import arrowLeftRight from 'lucide-static/icons/arrow-left-right.svg?raw';
+import arrowRight from 'lucide-static/icons/arrow-right.svg?raw';
+import trash from 'lucide-static/icons/trash-2.svg?raw';
+import chevronDown from 'lucide-static/icons/chevron-down.svg?raw';
+import bookOpen from 'lucide-static/icons/book-open.svg?raw';
+import wandSparkles from 'lucide-static/icons/wand-sparkles.svg?raw';
 
 /** Extrae solo el contenido interior de un SVG de Lucide (sin comentario de licencia ni atributos). */
 const inner = (svg: string) => svg.replace(/<!--[\s\S]*?-->/g, '').replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '').trim();
@@ -117,7 +122,7 @@ const LUCIDE = {
   globe, search, lock, users, flag, copy, refreshCw, logIn, logOut, plus, wifiOff, ban, keyRound, handFist, blocks,
   pickaxe, box, chevronUp, backpack, userPlus, sun, moon,
   skull, drumstick, sparkles, send, externalLink, puzzle, tentTree, pointer, flameKindling: flame2,
-  gamepad, arrowLeftRight,
+  gamepad, arrowLeftRight, arrowRight, trash, chevronDown, bookOpen, wandSparkles,
 };
 
 export type IconName = keyof typeof LUCIDE | keyof typeof CUSTOM;

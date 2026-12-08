@@ -52,6 +52,8 @@
   <button id="breakBtn" class="touch-btn break" aria-label="Romper o atacar (mantener)"><span data-icon="pickaxe"></span></button>
   <button id="placeBtn" class="touch-btn place" aria-label="Colocar bloque"><span data-icon="box"></span></button>
   <button id="jumpBtn" class="touch-btn jump" aria-label="Saltar"><span data-icon="chevronUp"></span></button>
+  <button id="flyBtn" class="touch-btn fly" aria-label="Volar" aria-pressed="false" hidden><span data-icon="wandSparkles"></span></button>
+  <button id="downBtn" class="touch-btn down" aria-label="Bajar volando" hidden><span data-icon="chevronDown"></span></button>
   <div class="stick" id="stickL"><div class="knob"></div></div>
 
   <!-- Inventario y crafteo -->
@@ -65,14 +67,29 @@
         <button id="invClose" class="btn" aria-label="Cerrar inventario" data-icon="x"></button>
       </div>
       <div class="inv-body">
-        <section class="inv-slots" aria-labelledby="slotsTitle">
+        <section class="inv-left" aria-labelledby="slotsTitle">
+          <div class="inv-top">
+            <div class="armor-col" id="armorSlots" role="group" aria-label="Armadura puesta"></div>
+            <div class="portrait-box"><img id="invPortrait" alt="Tu personaje con su armadura" /></div>
+            <div class="craft-area" role="group" aria-labelledby="craftTitle">
+              <h3 id="craftTitle">Crafteo</h3>
+              <div class="craft-row">
+                <div id="craftGrid" class="craft-grid"></div>
+                <span class="craft-arrow" data-icon="arrowRight"></span>
+                <button id="craftOut" class="slot out" aria-label="Resultado: vacío"></button>
+              </div>
+              <button id="craftAll" class="mini" disabled>Fabricar todo</button>
+            </div>
+          </div>
           <h3 id="slotsTitle">Tus cosas</h3>
-          <p class="help" id="slotsHelp">Toca una casilla y luego otra para cambiarlas de sitio. La fila de abajo es tu barra rápida.</p>
+          <p class="help" id="slotsHelp">Toca una casilla y luego la cuadrícula para poner una unidad (cada toque, una más), o una casilla de armadura para ponértela. Toca la cuadrícula sin nada elegido para sacar lo que hay.</p>
           <div id="invGrid" class="slot-grid"></div>
           <div id="invHotbar" class="slot-grid hot"></div>
+          <button id="trashBtn" class="mini danger" hidden><span data-icon="trash"></span> Tirar lo elegido</button>
         </section>
-        <section class="inv-craft" aria-labelledby="craftTitle">
-          <h3 id="craftTitle">Crafteo</h3>
+        <section class="inv-book" aria-labelledby="bookTitle">
+          <h3 id="bookTitle"><span data-icon="bookOpen"></span> Libro de recetas</h3>
+          <div class="book-tabs" id="bookTabs" role="tablist" aria-label="Categorías"></div>
           <p class="stations" id="stations"></p>
           <div id="recipes"></div>
         </section>
