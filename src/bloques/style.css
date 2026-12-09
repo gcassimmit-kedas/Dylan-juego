@@ -116,7 +116,8 @@ body.playing #crosshair, body.playing #bottom { visibility: visible; }
   clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px); }
 .mini .ic { width: 16px; height: 16px; }
 .mini:disabled { opacity: 0.45; cursor: default; }
-.mini.danger { margin-top: 8px; color: var(--danger); }
+.inv-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.mini.danger { color: var(--danger); }
 .mini[hidden] { display: none; }
 .inv-book { min-width: 0; }
 .inv-book h3 { display: flex; align-items: center; gap: 6px; }

@@ -67,7 +67,7 @@ export type GEvent =
   | { kind: 'swing'; pid: string } | { kind: 'craft'; pid: string; item: number } | { kind: 'shoot'; x: number; y: number; z: number }
   | { kind: 'pickup'; pid: string; item: number; n: number } | { kind: 'join'; pid: string } | { kind: 'leave'; pid: string }
   | { kind: 'smelt'; x: number; y: number; z: number; item: number } | { kind: 'open'; pid: string; what: 'mesa' | 'horno' | 'cofre' }
-  | { kind: 'eat'; pid: string; item: number } | { kind: 'vanish'; x: number; y: number; z: number; near: boolean } | { kind: 'verity'; pid: string; what: string };
+  | { kind: 'eat'; pid: string; item: number } | { kind: 'drop'; pid: string; item: number } | { kind: 'vanish'; x: number; y: number; z: number; near: boolean } | { kind: 'verity'; pid: string; what: string };
 
 const MOB: Record<MobKind, { hp: number; speed: number; dmg: number; hw: number; h: number; range: number }> = {
   zombi: { hp: 20, speed: 2.6, dmg: 3, hw: 0.3, h: 1.9, range: 1.3 },
@@ -89,7 +89,12 @@ export interface Game {
   mods: Set<ModId>;
   /** Hornos y cofres colocados (por índice del bloque): lo que tienen dentro. */
   boxes: Map<number, Box>;
+  /** Objetos tirados en el suelo. */
+  drops: Drop[];
 }
+/** Objeto en el suelo: lo recoge quien pase por encima (quien lo tiró, pasado un momento). Desaparece a los 5 minutos. */
+export interface Drop { id: number; item: number; n: number; body: Body; age: number; owner: string | null }
+export const DROP_LIFE = 300, DROP_PICK_DELAY = 1.5;
 /** Contenido de un horno (entrada, combustible, resultado) o un cofre (27 casillas). */
 export interface Box { kind: 'horno' | 'cofre'; slots: Slot[]; burn: number; burnMax: number; prog: number }
 export const CHEST_SLOTS = 27;
@@ -97,7 +102,7 @@ export const FURNACE = { IN: 0, FUEL: 1, OUT: 2 } as const;
 const newBox = (b: number): Box => ({ kind: b === B.Cofre ? 'cofre' : 'horno', slots: Array.from({ length: b === B.Cofre ? CHEST_SLOTS : 3 }, () => null), burn: 0, burnMax: 0, prog: 0 });
 
 export function newGame(seed: number, rand: () => number = Math.random, mods: ModId[] = []): Game {
-  return { world: generate(seed), seed, time: DAY_SECONDS * 0.05, players: [], mobs: [], arrows: [], changes: [], events: [], nextId: 1, rand, spawnT: 3, mods: new Set(mods.filter(isMod)), boxes: new Map() };
+  return { world: generate(seed), seed, time: DAY_SECONDS * 0.05, players: [], mobs: [], arrows: [], changes: [], events: [], nextId: 1, rand, spawnT: 3, mods: new Set(mods.filter(isMod)), boxes: new Map(), drops: [] };
 }
 
 /** De 0 a 1 a lo largo del día: 0 amanece, 0,25 mediodía, 0,5 anochece, 0,75 medianoche. */
@@ -256,6 +261,40 @@ export function gridCraft(g: Game, pid: string, all = false): boolean {
     if (gridResult(p)?.id !== r.id) break;
   }
   return made > 0;
+}
+
+// ---------- Soltar objetos ----------
+
+/** Soltar delante uno (o todo el montón) de lo que hay en la casilla `slot` (por defecto, lo que se lleva en la mano). */
+export function dropItem(g: Game, pid: string, all = false, slot?: number): boolean {
+  const p = getPlayer(g, pid);
+  if (!p || !p.alive) return false;
+  const i = slot ?? p.sel;
+  if (!validIndex(i, p.inv.length)) return false;
+  const s = p.inv[i];
+  if (!s) return false;
+  const n = all ? s.n : 1;
+  s.n -= n; if (!s.n) p.inv[i] = null;
+  const d = lookDir(p.yaw, Math.max(-0.6, Math.min(0.6, p.pitch)));
+  g.drops.push({ id: g.nextId++, item: s.id, n, owner: p.id, age: 0,
+    body: { x: p.body.x + d[0] * 0.4, y: p.body.y + 1.3, z: p.body.z + d[2] * 0.4, vx: d[0] * 5, vy: 2.5 + d[1] * 4, vz: d[2] * 5, onGround: false, fallFrom: p.body.y } });
+  g.events.push({ kind: 'drop', pid, item: s.id });
+  return true;
+}
+function stepDrops(g: Game, dt: number) {
+  for (const d of g.drops) {
+    d.age += dt;
+    moveBody(g.world, d.body, d.body.onGround ? 0 : d.body.vx, d.body.onGround ? 0 : d.body.vz, false, dt, 0.12, 0.25);
+    for (const p of g.players) {
+      if (!p.alive || p.away || d.n <= 0) continue;
+      if (p.id === d.owner && d.age < DROP_PICK_DELAY) continue;
+      if (Math.hypot(p.body.x - d.body.x, p.body.z - d.body.z) > 1.3 || d.body.y < p.body.y - 0.6 || d.body.y > p.body.y + 2) continue;
+      const left = addItem(p.inv, d.item, d.n);
+      if (left < d.n) g.events.push({ kind: 'pickup', pid: p.id, item: d.item, n: d.n - left });
+      d.n = left;
+    }
+  }
+  g.drops = g.drops.filter((d) => d.n > 0 && d.age < DROP_LIFE && d.body.y > -10);
 }
 
 // ---------- Armadura ----------
@@ -698,6 +737,7 @@ export function step(g: Game, dt: number) {
     }
   }
   g.arrows = g.arrows.filter((a) => a.life > 0);
+  stepDrops(g, dt);
 }
 
 // ---------- Verity: órdenes que entiende el juego ----------

@@ -526,3 +526,47 @@ test('fabricar todo después de colocar con el libro: rellena la cuadrícula des
   assert.equal(countInv(p.inv, B.Tronco), 0);
   assert.ok(p.grid.every((s) => s === null));
 });
+
+// ---------- Soltar objetos ----------
+import { dropItem, DROP_PICK_DELAY } from './game.ts';
+
+test('soltar: la Q tira uno de lo que llevas en la mano y queda en el suelo', () => {
+  const { g, p } = flatGame();
+  addItem(p.inv, B.Tablas, 5);
+  p.yaw = 0; p.pitch = 0;
+  assert.ok(dropItem(g, 'p1'));
+  assert.equal(countInv(p.inv, B.Tablas), 4);
+  assert.equal(g.drops.length, 1);
+  run(g, DROP_PICK_DELAY * 0.6);
+  assert.equal(countInv(p.inv, B.Tablas), 4, 'quien lo tira no lo recoge enseguida');
+  assert.ok(g.drops[0].body.onGround, 'cae al suelo');
+  assert.ok(g.drops[0].body.z > p.body.z + 0.5, 'sale hacia delante');
+});
+
+test('soltar todo: con todo el montón; otro jugador lo recoge al pasar por encima', () => {
+  const { g, p } = flatGame();
+  addItem(p.inv, B.Adoquin, 20);
+  p.yaw = 0; p.pitch = 0;
+  assert.ok(dropItem(g, 'p1', true));
+  assert.equal(p.inv[0], null);
+  run(g, 1);
+  const q = addPlayer(g, 'p2', 'Otro');
+  const d = g.drops[0];
+  Object.assign(q.body, { x: d.body.x, y: 11, z: d.body.z, onGround: true });
+  run(g, 0.2);
+  assert.equal(countInv(q.inv, B.Adoquin), 20);
+  assert.equal(g.drops.length, 0);
+});
+
+test('soltar: quien lo tiró lo vuelve a coger pasado un momento', () => {
+  const { g, p } = flatGame();
+  addItem(p.inv, I.Diamante, 1);
+  p.yaw = 0; p.pitch = 0;
+  dropItem(g, 'p1');
+  run(g, DROP_PICK_DELAY + 0.5);
+  const d = g.drops[0];
+  Object.assign(p.body, { x: d.body.x, z: d.body.z });
+  run(g, 0.2);
+  assert.equal(countInv(p.inv, I.Diamante), 1);
+  assert.equal(dropItem(g, 'p1', false, 5), false, 'una casilla vacía no suelta nada');
+});

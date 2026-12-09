@@ -10,7 +10,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { World, generate, spawnPoint, raycast, moveBody, BLOCKS, B, USABLE, lightOf, unkey, CHUNK, type Tex, type Body } from './voxel.ts';
 import { newGame, addPlayer, step, place, selectSlot, moveSlot, respawn, lookDir, sunLight, isNight, dayPhase, stationsNear, verityCommand, boxMove, getBox, FURNACE, type Box,
   walkSpeed, jumpSpeed, MODS, MOD_INFO, MAX_HP, MAX_FOOD, EYE, REACH, type Game, type GEvent, type Look, type MobKind, type ModId, type VerityCmd,
-  gridPut, gridTake, gridFill, gridCraft, setGridSize, armorEquip, armorTake, creativeGive, creativeTrash, isAnimal } from './game.ts';
+  gridPut, gridTake, gridFill, gridCraft, setGridSize, armorEquip, armorTake, creativeGive, creativeTrash, isAnimal, dropItem } from './game.ts';
 import { verity } from './verity.ts';
 import { ITEMS, RECIPES, HOTBAR, SLOTS, count, itemName, toolId, SMELT, FUEL, SMELT_SECONDS, matchGrid, recipeLayout, GRID_CELLS, ARMOR_PIECES, armorId, I, type Slot, type Station, type Recipe, type RecipeCat } from './items.ts';
 import type { IconName } from '../ui/icons.ts';
@@ -39,7 +39,7 @@ if (isTouch) document.body.classList.add('touch');
 hydrateIcons();
 $('help').textContent = isTouch
   ? 'Pulgar izquierdo: moverte · Arrastra a la derecha: mirar · Botón dorado: romper (mantén) · Botón blanco: colocar, o usar mesa, horno y cofre.'
-  : 'WASD: moverte · Espacio: saltar · Clic izquierdo (mantener): romper · Clic derecho: colocar o usar mesa, horno y cofre · E: inventario · T: Verity.';
+  : 'WASD: moverte · Espacio: saltar · Clic izquierdo (mantener): romper · Clic derecho: colocar o usar mesa, horno y cofre · E: inventario · Q: soltar (Mayús+Q, el montón) · T: Verity.';
 const readStr = (k: string) => { try { return localStorage.getItem(k) ?? ''; } catch { return ''; } };
 const writeStr = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
 /** Versión publicada como Artifact de claude.ai: solo un jugador (allí no se puede conectar con el servidor). */
@@ -247,6 +247,8 @@ const hasMod = (m: ModId) => worldMods.has(m);
 let others: NetP[] = [];
 let mobs: { id: number; kind: MobKind; x: number; y: number; z: number; yaw: number; hit: boolean }[] = [];
 let arrows: number[] = [];
+/** Objetos en el suelo: id, objeto, cantidad, x, y, z (como en la instantánea). */
+let drops: number[] = [];
 let time = 0;
 const names = new Map<string, string>();
 const blocked = new Set<string>((() => { try { return JSON.parse(readStr('shooter.bloqueados') || '[]') as string[]; } catch { return []; } })());
@@ -287,6 +289,12 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'KeyE' || e.code === 'KeyI') { if (!paused && $('death').hidden) toggleInventory(); return; }
+  if (e.code === 'KeyQ' && !e.repeat) {
+    // Q: soltar uno de lo que llevas en la mano (Mayús+Q, todo el montón). En el inventario, lo que tengas elegido.
+    if (!$('inventory').hidden && picked !== null) { dropSlot(picked, true); picked = null; return; }
+    if (!inMenu()) doDrop(e.shiftKey);
+    return;
+  }
   if ((e.code === 'KeyT' || e.code === 'Enter') && !inMenu()) { e.preventDefault(); openVerity(); return; }
   if (inMenu()) return;
   keys.add(e.code);
@@ -453,6 +461,14 @@ function act(local: (g: Game) => unknown, msg: MClientMsg) {
   if (mode === 'solo' && game) { local(game); flushEvents(game.events.splice(0)); syncSolo(); }
   else net.send(msg);
   renderInventory(); hudKey = '';
+}
+function doDrop(all: boolean) {
+  if (!playing || !me.alive || !me.inv[me.sel]) return;
+  act((g) => dropItem(g, myId, all), { t: 'mdrop', all });
+}
+function dropSlot(i: number, all: boolean) {
+  if (!me.inv[i]) return;
+  act((g) => dropItem(g, myId, all, i), { t: 'mdrop', all, i });
 }
 function doSwap(a: number, b: number) {
   if (mode === 'solo' && game) moveSlot(game, myId, a, b);
@@ -659,6 +675,7 @@ function renderInventory() {
   }
   $('trashBtn').hidden = !creative;
   ($('trashBtn') as HTMLButtonElement).disabled = picked === null;
+  ($('dropBtn') as HTMLButtonElement).disabled = picked === null;
   // Libro de recetas (y, en creativo, todos los objetos)
   const tabs = $('bookTabs');
   tabs.innerHTML = '';
@@ -705,6 +722,7 @@ function renderInventory() {
 }
 $('craftOut').addEventListener('click', () => { if (gridOutput()) act((g) => gridCraft(g, myId), { t: 'mgrid', op: 'craft' }); });
 $('craftAll').addEventListener('click', () => { if (gridOutput()) act((g) => gridCraft(g, myId, true), { t: 'mgrid', op: 'craft', all: true }); });
+$('dropBtn').addEventListener('click', () => { if (picked === null) return; const i = picked; picked = null; dropSlot(i, true); });
 $('trashBtn').addEventListener('click', () => { if (picked === null) return; const i = picked; picked = null; act((g) => creativeTrash(g, myId, i), { t: 'mtrash', i }); });
 function toggleInventory() { if ($('inventory').hidden) openInventory(); else closeInventory(); }
 let atTable = false;
@@ -736,6 +754,8 @@ const persons = new Map<string, Person & { heldId: number | null }>();
 const mobViews = new Map<number, { kind: MobKind; p?: Person; s?: Spider; a?: Animal; px: number; pz: number }>();
 const mobRoot = (v: { p?: Person; s?: Spider; a?: Animal }) => (v.p ?? v.s ?? v.a)!.root;
 const arrowGroup = new THREE.Group(); scene.add(arrowGroup);
+const dropGroup = new THREE.Group(); scene.add(dropGroup);
+const dropViews = new Map<number, { obj: THREE.Object3D; item: number; x: number; y: number; z: number }>();
 const arrowGeo = new THREE.BoxGeometry(0.05, 0.05, 0.6), arrowMat = new THREE.MeshStandardMaterial({ color: 0x8a6a42 });
 const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)), new THREE.LineBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.6 }));
 outline.visible = false; scene.add(outline);
@@ -804,7 +824,7 @@ function clearScene() {
   for (const id of [...persons.keys()]) removePerson(id);
   for (const v of mobViews.values()) scene.remove(mobRoot(v));
   mobViews.clear();
-  arrowGroup.clear();
+  arrowGroup.clear(); dropGroup.clear(); dropViews.clear();
   for (const c of cracks) c.visible = false;
   fx.clear();
 }
@@ -871,6 +891,7 @@ function flushEvents(evs: GEvent[]) {
       case 'mobDie': fx.debris(ev.x, ev.y + 0.8, ev.z, ev.mob === 'zombi' ? 0x5f8c4e : ev.mob === 'esqueleto' ? 0xd9d4c4 : 0x2b2420, 12, 5, 0.18); fx.smoke(ev.x, ev.y + 0.5, ev.z, 4, 0x6b6b6b, 0.9, 1); sfx.kill(); break;
       case 'shoot': sfx.enemyShoot(); break;
       case 'smelt': if (Math.hypot(ev.x - me.body.x, ev.z - me.body.z) < 8) sfx.pickup(); if (!$('box').hidden) renderBox(); break;
+      case 'drop': if (mine) sfx.pickup(); break;
       case 'eat': if (mine) { sfx.pickup(); toast(`Te has comido: ${itemName(ev.item).toLowerCase()}`); } break;
       case 'vanish':
         if (ev.near) { sfx.gameover(); hurtFlash.classList.add('on'); setTimeout(() => hurtFlash.classList.remove('on'), 200); shake = Math.max(shake, 0.5); banner('...', '', 'Estaba justo detrás de ti'); }
@@ -936,6 +957,7 @@ function syncSolo() {
   others = [];
   mobs = g.mobs.map((m) => ({ id: m.id, kind: m.kind, x: m.body.x, y: m.body.y, z: m.body.z, yaw: m.yaw, hit: m.flash > 0 }));
   arrows = g.arrows.flatMap((a) => [a.x, a.y, a.z, a.vx, a.vy, a.vz]);
+  drops = g.drops.flatMap((d) => [d.id, d.item, d.n, d.body.x, d.body.y, d.body.z]);
   time = g.time;
 }
 function toTitle() {
@@ -1047,7 +1069,7 @@ function multiFrame(dt: number, inp: Inp) {
   others = s.P.filter((p) => p.id !== myId);
   mobs = [];
   for (let i = 0; i < s.M.length; i += 7) mobs.push({ id: s.M[i], kind: MOB_KINDS[s.M[i + 1]], x: s.M[i + 2], y: s.M[i + 3], z: s.M[i + 4], yaw: s.M[i + 5], hit: !!s.M[i + 6] });
-  arrows = s.A;
+  arrows = s.A; drops = s.D ?? [];
   time = s.time;
   // Mi movimiento: predicción local con la misma física, y corrección suave hacia lo que dice el servidor
   const active = playing && !inMenu() && me.alive && !document.hidden;
@@ -1402,6 +1424,26 @@ function frame(now: number) {
     else animateSpider(v.s!, Math.min(speed, 5), dt, m.hit, reduceMotion.matches);
   }
   for (const [id, v] of mobViews) if (!live.has(id)) { scene.remove(mobRoot(v)); mobViews.delete(id); }
+  // Objetos en el suelo: giran y flotan un poco
+  const liveDrops = new Set<number>();
+  for (let i = 0; i < drops.length; i += 6) {
+    const id = drops[i], item = drops[i + 1];
+    liveDrops.add(id);
+    let v = dropViews.get(id);
+    if (!v || v.item !== item) {
+      if (v) dropGroup.remove(v.obj);
+      const obj = itemModel(item, atlas);
+      obj.scale.setScalar(ITEMS.get(item)?.block !== undefined ? 0.28 : 0.42);
+      dropGroup.add(obj);
+      v = { obj, item, x: drops[i + 3], y: drops[i + 4], z: drops[i + 5] };
+      dropViews.set(id, v);
+    }
+    const k = Math.min(1, dt * 12);
+    v.x += (drops[i + 3] - v.x) * k; v.y += (drops[i + 4] - v.y) * k; v.z += (drops[i + 5] - v.z) * k;
+    v.obj.position.set(v.x, v.y + 0.22 + (reduceMotion.matches ? 0 : Math.sin(now / 400 + id) * 0.06), v.z);
+    if (!reduceMotion.matches) v.obj.rotation.y = now / 900 + id;
+  }
+  for (const [id, v] of dropViews) if (!liveDrops.has(id)) { dropGroup.remove(v.obj); dropViews.delete(id); }
   // Flechas
   while (arrowGroup.children.length < arrows.length / 6) arrowGroup.add(new THREE.Mesh(arrowGeo, arrowMat));
   arrowGroup.children.forEach((a, i) => {

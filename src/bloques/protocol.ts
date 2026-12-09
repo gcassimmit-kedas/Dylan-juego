@@ -25,7 +25,9 @@ export type MClientMsg =
   /** Armadura: ponerse la de una casilla del inventario o quitarse una pieza. */
   | { t: 'marmor'; op: 'equip' | 'take'; i: number }
   /** Modo creativo: coger un objeto o tirar una casilla. */
-  | { t: 'mgive'; id: number } | { t: 'mtrash'; i: number };
+  | { t: 'mgive'; id: number } | { t: 'mtrash'; i: number }
+  /** Soltar al suelo uno o todos los objetos de una casilla (por defecto, la de la mano). */
+  | { t: 'mdrop'; all?: boolean; i?: number };
 
 /** Jugador tal como viaja por la red. */
 export interface NetP { id: string; name: string; look: Look; x: number; y: number; z: number; yaw: number; pitch: number; hp: number; alive: boolean; held: number | null; away: boolean; mine: [number, number, number, number] | null;
@@ -38,6 +40,8 @@ export interface MSnapshot {
   M: number[];
   /** Flechas: x, y, z, vx, vy, vz. */
   A: number[];
+  /** Objetos en el suelo: id, objeto, cantidad, x, y, z. */
+  D: number[];
   /** Bloques que han cambiado: índice, bloque. */
   ch: number[];
   ev: GEvent[];
@@ -68,6 +72,7 @@ export function encodeSnapshot(g: Game, tick: number, pid: string, events: GEven
     })),
     M: g.mobs.flatMap((m) => [m.id, MOB_KINDS.indexOf(m.kind), r2(m.body.x), r2(m.body.y), r2(m.body.z), r2(m.yaw), m.flash > 0 ? 1 : 0]),
     A: g.arrows.flatMap((a) => [r2(a.x), r2(a.y), r2(a.z), r2(a.vx), r2(a.vy), r2(a.vz)]),
+    D: g.drops.flatMap((d) => [d.id, d.item, d.n, r2(d.body.x), r2(d.body.y), r2(d.body.z)]),
     ch: changes.flat(),
     ev: events,
     me: {

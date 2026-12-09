@@ -82,10 +82,13 @@
             </div>
           </div>
           <h3 id="slotsTitle">Tus cosas</h3>
-          <p class="help" id="slotsHelp">Toca una casilla y luego la cuadrícula para poner una unidad (cada toque, una más), o una casilla de armadura para ponértela. Toca la cuadrícula sin nada elegido para sacar lo que hay.</p>
+          <p class="help" id="slotsHelp">Toca una casilla y luego la cuadrícula para poner una unidad (cada toque, una más), o una casilla de armadura para ponértela. Toca la cuadrícula sin nada elegido para sacar lo que hay. Con "Soltar" (o la tecla Q) lo dejas en el suelo.</p>
           <div id="invGrid" class="slot-grid"></div>
           <div id="invHotbar" class="slot-grid hot"></div>
-          <button id="trashBtn" class="mini danger" hidden><span data-icon="trash"></span> Tirar lo elegido</button>
+          <div class="inv-actions">
+            <button id="dropBtn" class="mini" disabled><span data-icon="chevronDown"></span> Soltar lo elegido</button>
+            <button id="trashBtn" class="mini danger" hidden><span data-icon="trash"></span> Borrar lo elegido</button>
+          </div>
         </section>
         <section class="inv-book" aria-labelledby="bookTitle">
           <h3 id="bookTitle"><span data-icon="bookOpen"></span> Libro de recetas</h3>
