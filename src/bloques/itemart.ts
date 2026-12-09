@@ -11,24 +11,113 @@ const TIER_COLOR: Record<string, string> = { madera: '#a8834e', piedra: '#8e8e90
 const ARMOR_COLOR = ['#8c5834', '#d2d4d8', '#fad23c', '#5ae6dc']; // cuero, hierro, oro, diamante
 const EGG_COLOR: [string, string][] = [['#f0a8a0', '#d06a64'], ['#5a4030', '#e8e2d6'], ['#f4f4f0', '#e04030'], ['#e8e8e4', '#f0b8b0'], ['#3a8a4a', '#2c5a8a'], ['#c8c8c4', '#6a6a6a'], ['#3a3030', '#b02020']];
 const HANDLE = '#6b4a2b';
+const TOOL_TPL: Record<string, string[]> = {
+  pico: [
+    '................',
+    '....aabbb.......',
+    '...abbbbbbc.....',
+    '....cc..bbbc....',
+    '.........bbc....',
+    '..........bbc...',
+    '..........bbc...',
+    '...........bc...',
+    '...........bc...',
+    '............c...',
+  ],
+  hacha: [
+    '................',
+    '.......aabb.....',
+    '......abbbbb....',
+    '.....abbbbbb....',
+    '.....abbbbc.....',
+    '......bbbc......',
+    '.......cc.......',
+  ],
+  pala: [
+    '................',
+    '...........aab..',
+    '..........abbbc.',
+    '..........abbbc.',
+    '...........bbc..',
+    '............c...',
+  ],
+  espada: [
+    '................',
+    '............aab.',
+    '...........abbc.',
+    '..........abbc..',
+    '.........abbc...',
+    '........abbc....',
+    '.......abbc.....',
+    '......abbc......',
+    '..H..abbc.......',
+    '..HHabbc........',
+    '...HHbc.........',
+    '...hHH..........',
+    '..hh.HH.........',
+    '.hh.............',
+    '.H..............',
+  ],
+};
+const INGOT = [
+  '................', '................', '................', '................', '................',
+  '.....aaaaaaa....',
+  '....abbbbbbbc...',
+  '...aaaaaaaaabc..',
+  '...abbbbbbbbcc..',
+  '...abbbbbbbbc...',
+  '...cccccccccc...',
+];
+const APPLE = [
+  '................',
+  '........s.......',
+  '........sgg.....',
+  '.....RR.sg......',
+  '...RrrrrRrrR....',
+  '..Rrllrrrrrrr...',
+  '..Rrlrrrrrrrr...',
+  '..Rrrrrrrrrrr...',
+  '..Rrrrrrrrrrr...',
+  '..RRrrrrrrrrR...',
+  '...RRrrrrrrR....',
+  '....RRrRRrR.....',
+  '.....RR..R......',
+];
 
-/** Píxeles (16 x 16, null = transparente) de una herramienta o material. */
-function pixels(id: number): (string | null)[][] {
+type Px = (string | null)[][];
+/** Píxeles terminados: luz arriba a la izquierda, sombra abajo a la derecha y contorno oscuro. */
+export function pixels(id: number): Px {
+  const src = rawPixels(id);
+  const on = (x: number, y: number) => x >= 0 && y >= 0 && x < 16 && y < 16 && !!src[y][x];
+  const out: Px = src.map((r) => r.slice());
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const c = src[y][x];
+    if (c) {
+      if (!on(x, y - 1) || !on(x - 1, y)) out[y][x] = shadeHex(c, 1.2);
+      else if (!on(x, y + 1) || !on(x + 1, y)) out[y][x] = shadeHex(c, 0.78);
+      continue;
+    }
+    const n = [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([dx, dy]) => (on(x + dx, y + dy) ? src[y + dy][x + dx] : null)).find((v) => v);
+    if (n) out[y][x] = shadeHex(n, 0.32);
+  }
+  return out;
+}
+/** Píxeles (16 x 16, null = transparente) de una herramienta o material, sin terminar. */
+function rawPixels(id: number): Px {
   const g: (string | null)[][] = Array.from({ length: 16 }, () => Array(16).fill(null));
   const put = (x: number, y: number, c: string) => { if (x >= 0 && y >= 0 && x < 16 && y < 16) g[y][x] = c; };
   const def = ITEMS.get(id);
   const handle = () => { for (let i = 0; i < 11; i++) { put(3 + i, 12 - i, HANDLE); put(3 + i, 13 - i, '#4a321c'); } };
+  /** Dibuja una plantilla: cada letra es un color de la paleta; el punto, transparente. */
+  const tpl = (rows: string[], pal: Record<string, string>) => rows.forEach((r, y) => [...r].forEach((ch, x) => { if (pal[ch]) put(x, y, pal[ch]); }));
   if (def?.tool) {
-    const c = TIER_COLOR[def.tool.mat], d = shadeHex(c, 0.7);
+    const b = TIER_COLOR[def.tool.mat], pal = { a: shadeHex(b, 1.25), b, c: shadeHex(b, 0.72), h: HANDLE, H: '#4a321c' };
+    const stick = (to: number) => { for (let i = 0; i < to; i++) { put(2 + i, 13 - i, HANDLE); put(3 + i, 13 - i, '#4a321c'); } };
     switch (def.tool.type) {
-      case 'pico': handle(); for (let i = 0; i < 9; i++) { put(6 + i, 2 + Math.round(Math.abs(i - 4) * 0.5), c); put(6 + i, 3 + Math.round(Math.abs(i - 4) * 0.5), d); } break;
-      case 'hacha': handle(); for (let y = 1; y < 7; y++) for (let x = 9; x < 14; x++) if (x + y > 11 && !(x === 13 && y === 6)) put(x, y, y > 4 ? d : c); break;
-      case 'pala': handle(); for (let y = 0; y < 5; y++) for (let x = 11; x < 16; x++) if (Math.hypot(x - 13, y - 2) < 2.6) put(x, y, y > 2 ? d : c); break;
-      case 'espada':
-        for (let i = 0; i < 10; i++) { put(5 + i, 10 - i, c); put(6 + i, 10 - i, d); put(5 + i, 9 - i, shadeHex(c, 1.15)); }
-        for (let i = -2; i <= 2; i++) put(4 + i, 11 + i, '#3a2a18');
-        for (let i = 0; i < 4; i++) put(1 + i, 14 - i, HANDLE);
-        break;
+      case 'pico': stick(10); tpl(TOOL_TPL.pico, pal); break;
+      case 'hacha': stick(10); tpl(TOOL_TPL.hacha, pal); break;
+      case 'pala': stick(9); tpl(TOOL_TPL.pala, pal); break;
+      case 'espada': tpl(TOOL_TPL.espada, pal); break;
     }
     return g;
   }
@@ -88,9 +177,12 @@ function pixels(id: number): (string | null)[][] {
     case I.Carbon: for (let y = 4; y < 13; y++) for (let x = 3; x < 13; x++) if (Math.hypot(x - 7.5, y - 8.5) < 4.6) put(x, y, (x + y) % 3 ? '#2a2a2c' : '#4a4a50'); break;
     case I.Diamante: for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) if (Math.abs(x - 7.5) + Math.abs(y - 7.5) < 5) put(x, y, x + y < 14 ? '#b8fff9' : '#3ec8c0'); break;
     case I.Esmeralda: for (let y = 2; y < 14; y++) for (let x = 4; x < 12; x++) if (Math.abs(x - 7.5) * 1.6 + Math.abs(y - 7.5) < 6.5) put(x, y, x + y < 15 ? '#9dffc0' : '#1f9e55'); break;
+    case I.Manzana: tpl(APPLE, { r: '#e8343c', R: '#a81e28', l: '#ff8a8a', s: '#5a3a1c', g: '#4caf3c' }); break;
+    case I.CarnePodrida: meat('#7a8a4a', '#7a8a4a', false, false); for (const [x, y] of [[5, 6], [8, 9], [10, 6], [6, 10]]) put(x, y, '#4a5a2a'); break;
+    case I.CarneAsada: meat('#c83c3c', '#8a4a2a', true, true); break;
     default: { // lingotes
       const c = id === I.LingoteOro ? '#ffd23a' : '#d8d8dc';
-      for (let y = 6; y < 11; y++) for (let x = 2 + (10 - y); x < 14 - (10 - y) + 2; x++) put(x, y, y === 6 ? shadeHex(c, 1.1) : y === 10 ? shadeHex(c, 0.7) : c);
+      tpl(INGOT, { a: shadeHex(c, 1.18), b: c, c: shadeHex(c, 0.75) });
     }
   }
   return g;
