@@ -7,7 +7,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { World, generate, spawnPoint, raycast, moveBody, BLOCKS, B, USABLE, lightOf, unkey, CHUNK, type Tex, type Body } from './voxel.ts';
+import { World, generate, spawnPoint, raycast, moveBody, BLOCKS, B, USABLE, lightOf, unkey, CHUNK, H, type Tex, type Body } from './voxel.ts';
 import { newGame, addPlayer, step, place, selectSlot, moveSlot, respawn, lookDir, sunLight, isNight, dayPhase, stationsNear, verityCommand, boxMove, getBox, FURNACE, type Box,
   walkSpeed, jumpSpeed, MODS, MOD_INFO, MAX_HP, MAX_FOOD, EYE, REACH, type Game, type GEvent, type Look, type MobKind, type ModId, type VerityCmd,
   gridPut, gridTake, gridFill, gridCraft, setGridSize, armorEquip, armorTake, creativeGive, creativeTrash, isAnimal, dropItem } from './game.ts';
@@ -96,14 +96,17 @@ const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.45, 0.88);
 composer.addPass(bloom);
-composer.addPass(new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, vignette: { value: 0.3 } },
+// Etalonaje: saturación, contraste, tono, virado (sombras frías y luces cálidas) y viñeta
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, vignette: { value: 0.3 }, sat: { value: 1.06 }, contrast: { value: 1.05 }, tint: { value: new THREE.Vector3(1.03, 1, 0.96) }, split: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float vignette; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float vignette; uniform float sat; uniform float contrast; uniform vec3 tint; uniform float split; varying vec2 vUv;
     void main(){ vec4 c = texture2D(tDiffuse, vUv); float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-      c.rgb = mix(vec3(l), c.rgb, 1.06); c.rgb = (c.rgb - 0.5) * 1.05 + 0.5; c.rgb *= vec3(1.03, 1.0, 0.96);
+      c.rgb = mix(vec3(l), c.rgb, sat); c.rgb = (c.rgb - 0.5) * contrast + 0.5; c.rgb *= tint;
+      c.rgb += split * mix(vec3(-0.02, 0.0, 0.035), vec3(0.04, 0.015, -0.03), smoothstep(0.2, 0.8, l));
       float d = distance(vUv, vec2(0.5)); c.rgb *= 1.0 - vignette * smoothstep(0.35, 0.85, d); gl_FragColor = c; }`,
-}));
+});
+composer.addPass(grade);
 composer.addPass(new OutputPass());
 
 // ---------- Atlas y materiales del mundo ----------
@@ -586,7 +589,7 @@ const CRE_NAME: Record<CreCat, string> = { todo: 'Todo', construccion: 'Construc
 const CRE_ICON: Record<CreCat, IconName> = { todo: 'grid', construccion: 'brickWall', naturaleza: 'tentTree', equipo: 'pickaxe', objetos: 'backpack', huevos: 'sparkles' };
 const NATURE = new Set<number>([B.Hierba, B.Tierra, B.Piedra, B.Tronco, B.Hojas, B.Arena, B.Grava, B.Carbon, B.Hierro, B.Oro, B.Diamante, B.Esmeralda,
   B.Nieve, B.PiedraNevada, B.Arcilla, B.Rosa, B.DienteLeon, B.Aciano, B.HierbaAlta, B.SetaRoja, B.SetaMarron, B.Cana, B.Calabaza,
-  B.Obsidiana, B.Hielo, B.Lapislazuli, B.Telarana]);
+  B.Obsidiana, B.Hielo, B.Lapislazuli, B.Telarana, B.PizarraProfunda]);
 function creCatOf(id: number): CreCat {
   const d = ITEMS.get(id);
   if (!d) return 'objetos';
@@ -790,6 +793,26 @@ const arrowGroup = new THREE.Group(); scene.add(arrowGroup);
 const dropGroup = new THREE.Group(); scene.add(dropGroup);
 const dropViews = new Map<number, { obj: THREE.Object3D; item: number; x: number; y: number; z: number }>();
 const arrowGeo = new THREE.BoxGeometry(0.05, 0.05, 0.6), arrowMat = new THREE.MeshStandardMaterial({ color: 0x8a6a42 });
+// Barreras: invisibles, salvo con una barrera en la mano (se ven como una señal roja en su sitio)
+const barrierTex = new THREE.TextureLoader().load(atlas.icon('barrier' as TexName));
+barrierTex.magFilter = THREE.NearestFilter; barrierTex.colorSpace = THREE.SRGBColorSpace;
+const barrierMat = new THREE.SpriteMaterial({ map: barrierTex, transparent: true, depthWrite: false });
+const barrierSprites: THREE.Sprite[] = [];
+let barrierT = 0;
+function showBarriers(on: boolean, dt: number) {
+  if (!on) { for (const s of barrierSprites) s.visible = false; return; }
+  if ((barrierT -= dt) > 0) return;
+  barrierT = 0.3;
+  let n = 0;
+  const bx = Math.floor(me.body.x), by = Math.floor(me.body.y), bz = Math.floor(me.body.z), R = 10;
+  for (let x = bx - R; x <= bx + R && n < 300; x++) for (let z = bz - R; z <= bz + R && n < 300; z++) for (let y = Math.max(0, by - R); y <= Math.min(H - 1, by + R) && n < 300; y++) {
+    if (world.get(x, y, z) !== B.Barrera) continue;
+    let s = barrierSprites[n];
+    if (!s) { s = new THREE.Sprite(barrierMat); s.scale.setScalar(0.8); scene.add(s); barrierSprites.push(s); }
+    s.position.set(x + 0.5, y + 0.5, z + 0.5); s.visible = true; n++;
+  }
+  for (let i = n; i < barrierSprites.length; i++) barrierSprites[i].visible = false;
+}
 const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)), new THREE.LineBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.6 }));
 outline.visible = false; scene.add(outline);
 // Grietas al romper: 10 dibujos que se van abriendo
@@ -866,9 +889,12 @@ function clearScene() {
 const view = new THREE.Group(); camera.add(view);
 const viewArm = new THREE.Group(); viewArm.scale.setScalar(0.62); view.add(viewArm);
 let viewItem: number | null | undefined, viewLook: Look | null = null, swingT = 0, bobT = 0;
+/** Animaciones de la mano: sacar el objeto, comer, inercia al girar la vista y al caer. */
+let equipT = 0, eatT = 0, idleT = 0, swayX = 0, swayY = 0, lastYaw = 0, lastPitch = 0, landT = 0, wasGround = true;
 let myLook: Look = 'coloso';
 function setViewModel(item: number | null) {
   if (viewItem === item && viewLook === myLook) return;
+  if (viewItem !== undefined) equipT = 1; // al cambiar de objeto, la mano baja y vuelve a subir con el nuevo
   viewItem = item; viewLook = myLook;
   viewArm.clear();
   const person = makePerson(myLook);
@@ -935,7 +961,7 @@ function flushEvents(evs: GEvent[]) {
         if (d < 40) { sfx.boom(); shake = Math.max(shake, Math.max(0.15, 0.9 - d / 30)); }
         break;
       }
-      case 'eat': if (mine) { sfx.pickup(); toast(`Te has comido: ${itemName(ev.item).toLowerCase()}`); } break;
+      case 'eat': if (mine) { eatT = 1; sfx.pickup(); toast(`Te has comido: ${itemName(ev.item).toLowerCase()}`); } break;
       case 'vanish':
         if (ev.near) { sfx.gameover(); hurtFlash.classList.add('on'); setTimeout(() => hurtFlash.classList.remove('on'), 200); shake = Math.max(shake, 0.5); banner('...', '', 'Estaba justo detrás de ti'); }
         else sfx.hit();
@@ -1328,6 +1354,39 @@ $('charSelect').addEventListener('keydown', (e) => {
   if (e.key === 'Escape') $('csBack').click();
 });
 
+// ---------- Packs de shaders ----------
+// Vienen incluidos en el juego: Clásico, Cálido y Ultra realista. El mod "Ultra realista" lo pone para todos los del mundo.
+type ShaderPack = 'clasico' | 'calido' | 'ultra';
+const SHADER_PACKS: ShaderPack[] = ['clasico', 'calido', 'ultra'];
+let shaderPack: ShaderPack = (SHADER_PACKS as string[]).includes(readStr('bloques.shader') ?? '') ? readStr('bloques.shader') as ShaderPack : 'clasico';
+let shaderOn: ShaderPack | null = null;
+/** Pack que se ve ahora: el que eligió el jugador, salvo que el mundo tenga el mod Ultra realista. */
+const activePack = (): ShaderPack => (playing && hasMod('realista') ? 'ultra' : shaderPack);
+/** Luz del sol y del cielo según el pack (se multiplica por la del día). */
+let packSun = 1, packHemi = 1, packFog = 1;
+function applyShader(pack: ShaderPack) {
+  if (pack === shaderOn) return;
+  shaderOn = pack;
+  const ultra = pack === 'ultra', warm = pack === 'calido';
+  bloom.strength = ultra ? 0.55 : warm ? 0.5 : 0.3;
+  bloom.radius = ultra ? 0.6 : 0.45;
+  bloom.threshold = ultra ? 0.8 : warm ? 0.82 : 0.88;
+  grade.uniforms.sat.value = ultra ? 1.14 : warm ? 1.16 : 1.06;
+  grade.uniforms.contrast.value = ultra ? 1.12 : warm ? 1.06 : 1.05;
+  (grade.uniforms.tint.value as THREE.Vector3).set(...((ultra ? [1.02, 1, 0.97] : warm ? [1.08, 1.0, 0.86] : [1.03, 1, 0.96]) as [number, number, number]));
+  grade.uniforms.split.value = ultra ? 1 : warm ? 0.4 : 0;
+  grade.uniforms.vignette.value = ultra ? 0.42 : warm ? 0.36 : 0.3;
+  renderer.toneMappingExposure = ultra ? 1.08 : warm ? 1.04 : 1;
+  packSun = ultra ? 1.25 : warm ? 1.1 : 1; packHemi = ultra ? 0.75 : warm ? 0.95 : 1; packFog = ultra ? 0.8 : 1;
+  // Sombras: más finas y hasta más lejos en el ultra realista
+  const size = ultra ? 4096 : 2048, area = ultra ? 60 : 36;
+  if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null as unknown as THREE.WebGLRenderTarget; }
+  Object.assign(sun.shadow.camera, { left: -area, right: area, top: area, bottom: -area });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.radius = ultra ? 3 : 1;
+}
+applyShader(shaderPack);
+
 // ---------- Calidad y ajustes ----------
 let perfFrames = 0, perfTime = 0, perfDone = settings.quality !== 'auto', lowQuality = false;
 function adaptQuality(dt: number) {
@@ -1357,6 +1416,8 @@ function renderSettings() {
   $('setVision').setAttribute('aria-checked', String(nightVision));
   sensEl.value = String(sens);
   for (const b of settingsEl.querySelectorAll<HTMLButtonElement>('[data-quality]')) b.setAttribute('aria-checked', String(b.dataset.quality === settings.quality));
+  for (const b of settingsEl.querySelectorAll<HTMLButtonElement>('[data-shader]')) b.setAttribute('aria-checked', String(b.dataset.shader === shaderPack));
+  $('shaderForced').hidden = !(playing && hasMod('realista'));
 }
 function openSettings() { renderSettings(); settingsEl.hidden = false; $('settingsClose').focus(); }
 $('setSound').addEventListener('click', () => { setMuted(!isMuted()); renderMute(); renderSettings(); });
@@ -1364,6 +1425,9 @@ $('setShake').addEventListener('click', () => { settings.shake = !settings.shake
 $('setVision').addEventListener('click', () => { nightVision = !nightVision; writeStr('bloques.vision', nightVision ? '1' : '0'); renderSettings(); });
 sensEl.addEventListener('input', () => { sens = Number(sensEl.value) || 1; writeStr('bloques.sensibilidad', String(sens)); });
 for (const b of settingsEl.querySelectorAll<HTMLButtonElement>('[data-quality]')) b.addEventListener('click', () => { setQuality(b.dataset.quality as Quality); renderSettings(); });
+for (const b of settingsEl.querySelectorAll<HTMLButtonElement>('[data-shader]')) b.addEventListener('click', () => {
+  shaderPack = b.dataset.shader as ShaderPack; writeStr('bloques.shader', shaderPack); renderSettings();
+});
 $('settingsClose').addEventListener('click', () => { settingsEl.hidden = true; });
 $('menuSettings').addEventListener('click', openSettings);
 $('pauseSettings').addEventListener('click', openSettings);
@@ -1423,10 +1487,11 @@ function frame(now: number) {
   const fear = playing && hasMod('terror') && !nightVision ? 1 - sl : 0;
   nvU.value = nightVision ? 0.78 : 0;
   nvAmbient.intensity = nightVision ? (1 - sl) * 1.6 : 0;
-  sun.intensity = 2.7 * sl; hemi.intensity = (0.22 + 0.85 * sl) * (1 - fear * 0.7);
+  applyShader(activePack());
+  sun.intensity = 2.7 * sl * packSun; hemi.intensity = (0.22 + 0.85 * sl) * (1 - fear * 0.7) * packHemi;
   if (fear) fogColor.lerp(tmpC.setRGB(0.01, 0.01, 0.015), fear * 0.8);
   const far = viewChunks() * CHUNK - 4; // la niebla tapa el borde de lo cargado
-  (scene.fog as THREE.Fog).near = far * 0.55 - fear * (far * 0.55 - 8); (scene.fog as THREE.Fog).far = far - fear * (far - 32);
+  (scene.fog as THREE.Fog).near = (far * 0.55 - fear * (far * 0.55 - 8)) * packFog; (scene.fog as THREE.Fog).far = far - fear * (far - 32);
   (scene.fog as THREE.Fog).color.copy(fogColor); // la niebla guarda su propia copia del color
   sun.color.copy(tmpC.setRGB(1, 0.94 - dusk * 0.2, 0.84 - dusk * 0.35));
 
@@ -1530,12 +1595,43 @@ function frame(now: number) {
   view.visible = playing && me.alive;
   if (view.visible) {
     setViewModel(me.inv[me.sel]?.id ?? null);
-    if (inp.attack && active) swingT = (swingT + dt * 3.2) % 1; else swingT = Math.max(0, swingT - dt * 4);
-    placeSwing = Math.max(0, placeSwing - dt * 5);
-    const sw = Math.sin(swingT * Math.PI) + Math.sin(placeSwing * Math.PI) * 0.6;
-    viewArm.position.set(0.26 + Math.cos(bobT * 0.5) * 0.008 - sw * 0.08, -0.24 + bob * 0.4 + sw * 0.04, -0.62 - sw * 0.1);
-    viewArm.rotation.set(0.12 - sw * 1.0, 0.18 + sw * 0.5, -sw * 0.4);
+    const calm = reduceMotion.matches || !settings.shake;
+    // Golpe al minar: arco hacia delante y abajo, como un martillazo, en bucle mientras se mantiene
+    if (inp.attack && active) swingT = (swingT + dt * 3.4) % 1; else swingT = swingT > 0 ? Math.min(1, swingT + dt * 4) % 1 : 0;
+    placeSwing = Math.max(0, placeSwing - dt * 5.5);
+    equipT = Math.max(0, equipT - dt * 4);
+    eatT = Math.max(0, eatT - dt * 1.6);
+    idleT += dt;
+    // Inercia: la mano se retrasa un poco al girar la vista y vuelve a su sitio
+    const dyaw = Math.atan2(Math.sin(yaw - lastYaw), Math.cos(yaw - lastYaw)), dpitch = pitch - lastPitch;
+    lastYaw = yaw; lastPitch = pitch;
+    const k = calm ? 0 : 1;
+    swayX += (Math.max(-0.08, Math.min(0.08, dyaw * 0.6)) * k - swayX) * Math.min(1, dt * 10);
+    swayY += (Math.max(-0.06, Math.min(0.06, dpitch * 0.6)) * k - swayY) * Math.min(1, dt * 10);
+    // Al caer al suelo, la mano da un pequeño bote
+    if (me.body.onGround && !wasGround) landT = 1;
+    wasGround = me.body.onGround;
+    landT = Math.max(0, landT - dt * 4);
+    const e = (t: number) => t * t * (3 - 2 * t); // suavizado
+    const sw = swingT > 0 ? Math.sin(e(swingT) * Math.PI) : 0, sw2 = swingT > 0 ? Math.sin(Math.sqrt(swingT) * Math.PI) : 0;
+    const pl = Math.sin(placeSwing * Math.PI);
+    const eq = e(equipT), eat = eatT > 0 ? Math.sin(Math.min(1, (1 - eatT) * 4) * Math.PI / 2) * (eatT > 0.15 ? 1 : eatT / 0.15) : 0;
+    const munch = eatT > 0 ? Math.sin(idleT * 22) * 0.015 : 0;
+    // Andar: la mano dibuja un ocho suave; quieto, respira despacio
+    const walkX = Math.cos(bobT * 0.5) * 0.022 * k, walkY = -Math.abs(Math.sin(bobT * 0.5)) * 0.018 * k;
+    const breathe = Math.sin(idleT * 1.7) * 0.006 * k;
+    viewArm.position.set(
+      0.26 + walkX - sw2 * 0.1 - eat * 0.16 - swayX * 0.6,
+      -0.24 + walkY + breathe + sw * 0.05 - sw2 * 0.06 - eq * 0.32 - landT * 0.035 + eat * 0.1 + munch - swayY * 0.5,
+      -0.62 - sw2 * 0.14 - pl * 0.12 + eat * 0.12,
+    );
+    viewArm.rotation.set(
+      0.12 - sw * 1.15 - pl * 0.35 + eq * 0.6 + eat * 0.7 + swayY * 1.2,
+      0.18 + sw2 * 0.55 + eat * 0.6 + swayX * 1.5,
+      -sw * 0.35 - eat * 0.25,
+    );
   }
+  showBarriers(playing && me.alive && me.inv[me.sel]?.id === B.Barrera, dt);
   crosshair.classList.toggle('hit', !!hit);
   if (!$('box').hidden) { boxRefreshT -= dt; if (boxRefreshT <= 0) { boxRefreshT = 0.25; renderBox(); } }
   const usable = !!hit && USABLE.has(world.get(hit.x, hit.y, hit.z));
@@ -1566,7 +1662,7 @@ Object.assign(window, {
 
 
 // ---------- Mods ----------
-const MOD_ICON: Record<ModId, IconName> = { terror: 'skull', supervivencia: 'tentTree', heroes: 'zap', creativo: 'wandSparkles' };
+const MOD_ICON: Record<ModId, IconName> = { terror: 'skull', supervivencia: 'tentTree', heroes: 'zap', creativo: 'wandSparkles', realista: 'sun' };
 let pickedMods = new Set<ModId>((() => { try { return (JSON.parse(readStr('bloques.mods') || '[]') as string[]).filter((m): m is ModId => (MODS as string[]).includes(m)); } catch { return []; } })());
 const chosenMods = () => [...pickedMods];
 let modsDone: () => void = () => {};

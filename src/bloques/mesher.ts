@@ -1,7 +1,7 @@
 // Convierte un trozo del mundo (16 x 16 columnas) en mallas: solo las caras que se ven, con sombra en las
 // esquinas (oclusión ambiental) y luz: a cielo abierto, a oscuras bajo tierra, o iluminado por antorchas.
 // Lógica pura: devuelve listas de números que el cliente convierte en geometría.
-import { World, B, BLOCKS, H, isSee, lightOf, CHUNK, type Tex } from './voxel.ts';
+import { World, B, BLOCKS, H, isSee, lightOf, CHUNK, INVISIBLE, type Tex } from './voxel.ts';
 
 export { CHUNK };
 export type UV = (t: Tex) => [number, number, number, number];
@@ -77,7 +77,7 @@ export function meshChunk(w: World, cx: number, cz: number, uvOf: UV): { solid: 
 
   for (let x = x0; x < x0 + CHUNK; x++) for (let z = z0; z < z0 + CHUNK; z++) for (let y = 0; y < H; y++) {
     const b = get(x, y, z);
-    if (b === B.Aire) continue;
+    if (b === B.Aire || INVISIBLE.has(b)) continue;
     const def = BLOCKS[b];
     // Antorchas y flores: dos planos cruzados. La antorcha brilla; la flor toma la luz del sitio.
     if (def.cross) { torchMesh(see, x, y, z, uvOf(def.tex[1]), def.light ? 1 : light(x, y, z), def.light ? 1 : 0); continue; }

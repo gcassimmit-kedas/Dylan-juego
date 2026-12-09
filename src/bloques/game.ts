@@ -14,13 +14,14 @@ export const STATION_RANGE = 4.5;
 export const MAX_FOOD = 20;
 
 /** Mods: cambian las reglas del mundo. Los elige quien crea el mundo; valen para todos los que entran. */
-export type ModId = 'terror' | 'supervivencia' | 'heroes' | 'creativo';
-export const MODS: ModId[] = ['creativo', 'terror', 'supervivencia', 'heroes'];
+export type ModId = 'terror' | 'supervivencia' | 'heroes' | 'creativo' | 'realista';
+export const MODS: ModId[] = ['creativo', 'terror', 'supervivencia', 'heroes', 'realista'];
 export const isMod = (v: unknown): v is ModId => typeof v === 'string' && (MODS as string[]).includes(v);
 export const MOD_INFO: Record<ModId, { name: string; desc: string }> = {
   terror: { name: 'Terror', desc: 'Noches mucho más oscuras y con niebla, el doble de monstruos y más rápidos. Algo te observa desde lejos y desaparece si lo miras.' },
   supervivencia: { name: 'Supervivencia extrema', desc: 'Tienes hambre: come manzanas o carne asada. Los monstruos pegan más y al morir pierdes todo.' },
   heroes: { name: 'Superhéroes', desc: 'Saltas muy alto, corres más, rompes y golpeas con superfuerza y no te haces daño al caer.' },
+  realista: { name: 'Ultra realista', desc: 'Todos los que entren ven el mundo con el shader ultra realista: sombras finas y largas, luz que brilla, bruma a lo lejos y colores de cine. Pide un dispositivo potente.' },
   creativo: { name: 'Modo creativo', desc: 'Todos los bloques y objetos sin límite (también los huevos de generación), nada se gasta, rompes al instante, no recibes daño y puedes volar.' },
 };
 /** Velocidad al andar y fuerza del salto según los mods (también la usa la predicción del cliente). */
@@ -444,7 +445,7 @@ export function explode(g: Game, x: number, y: number, z: number, owner: string 
     const bx = x + dx, by = y + dy, bz = z + dz;
     if (by <= 0 || by >= H) continue;
     const b = g.world.get(bx, by, bz);
-    if (b === B.Aire || b === B.RocaBase || b === B.Obsidiana || b === B.TNTEncendida) continue;
+    if (b === B.Aire || b === B.RocaBase || b === B.Obsidiana || b === B.Barrera || b === B.TNTEncendida) continue;
     if (b === B.TNT) { ignite(g, bx, by, bz, 0.4 + g.rand() * 0.6, owner); continue; } // reacción en cadena
     const bi = key(bx, by, bz), box = g.boxes.get(bi);
     if (box) { for (const s of box.slots) if (s) dropAt(g, s.id, s.n, bx + 0.5, by + 0.5, bz + 0.5); g.boxes.delete(bi); }
@@ -526,10 +527,11 @@ export function movePlayer(g: Game, p: Player, inp: PInput, dt: number): number 
   p.flying = isCreative(g) && !!inp.fly;
   // La telaraña frena mucho a quien está dentro
   const web = [0.2, 1.2].some((dy) => g.world.get(Math.floor(p.body.x), Math.floor(p.body.y + dy), Math.floor(p.body.z)) === B.Telarana);
-  const v = walkSpeed(g.mods) * (p.flying ? 2 : 1) * (web ? 0.25 : 1);
+  const v = walkSpeed(g.mods) * (p.flying ? 2 : 1) * (web ? 0.2 : 1);
   // Volando (creativo): sin gravedad; saltar sube y "bajar" baja
-  const fly = p.flying ? (inp.jump ? 7 : inp.down ? -7 : 0) : null;
-  return moveBody(g.world, p.body, inp.mx * k * v, inp.mz * k * v, inp.jump, dt, 0.3, 1.8, jumpSpeed(g.mods), fly);
+  // Dentro de la telaraña no se salta y se baja muy despacio (sin daño al caer)
+  const fly = p.flying ? (inp.jump ? 7 : inp.down ? -7 : 0) : web ? -1.2 : null;
+  return moveBody(g.world, p.body, inp.mx * k * v, inp.mz * k * v, inp.jump && !web, dt, 0.3, 1.8, jumpSpeed(g.mods), fly);
 }
 
 function hitMob(g: Game, m: Mob, dmg: number, fromX: number, fromZ: number, owner: string | null) {
@@ -609,7 +611,8 @@ function stepPlayer(g: Game, p: Player, dt: number) {
   const b = g.world.get(hit.x, hit.y, hit.z);
   if (!p.mine || p.mine.x !== hit.x || p.mine.y !== hit.y || p.mine.z !== hit.z) {
     const t = breakTime(b, held(p));
-    p.mine = { x: hit.x, y: hit.y, z: hit.z, t: 0, need: isCreative(g) && Number.isFinite(t) ? 0.15 : t }; // en creativo, casi al instante
+    // En creativo, casi al instante (también la barrera, que fuera del creativo no se rompe)
+    p.mine = { x: hit.x, y: hit.y, z: hit.z, t: 0, need: isCreative(g) && (Number.isFinite(t) || b === B.Barrera) ? 0.15 : t };
   }
   p.mine.t += dt * (heroes ? 3 : 1);
   if (p.mine.t >= p.mine.need) {

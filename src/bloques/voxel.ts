@@ -17,7 +17,7 @@ export const B = {
   SetaRoja: 93, SetaMarron: 94, Cana: 95, Libreria: 96, Calabaza: 97, FarolCalabaza: 98, Obsidiana: 99,
   /** Del 100 al 199 son objetos (no bloques); los bloques siguen en el 200. */
   PiedraLuminosa: 200, Hielo: 201, AdoquinMusgoso: 202, Lapislazuli: 203, BloqueLapislazuli: 204, Telarana: 205, Generador: 206,
-  TNT: 207, TNTEncendida: 208,
+  TNT: 207, TNTEncendida: 208, Barrera: 209, PizarraProfunda: 210,
 } as const;
 /** Los 16 colores de lanas, tintes, terracota y vidrio (el índice se suma al primer bloque de cada familia). */
 export const COLORES: { name: string; rgb: [number, number, number] }[] = [
@@ -37,7 +37,7 @@ export type Tex =
   | 'metal' | 'gold' | 'blockDiamond' | 'blockEmerald' | 'blockCoal' | 'clay' | 'terracotta' | 'flowerRed' | 'flowerYellow' | 'flowerBlue'
   | 'smoothStone' | 'crackedBricks' | 'carvedBricks' | 'boneSide' | 'boneTop' | 'tallGrass'
   | 'mushRed' | 'mushBrown' | 'cane' | 'bookshelf' | 'pumpkinTop' | 'pumpkinSide' | 'pumpkinFace' | 'obsidian'
-  | 'glowstone' | 'ice' | 'mossy' | 'oreLapis' | 'blockLapis' | 'cobweb' | 'spawner' | 'tntSide' | 'tntTop' | 'tntBottom' | 'tntLit'
+  | 'glowstone' | 'ice' | 'mossy' | 'oreLapis' | 'blockLapis' | 'cobweb' | 'spawner' | 'tntSide' | 'tntTop' | 'tntBottom' | 'tntLit' | 'barrier' | 'deepslate' | 'deepslateTop'
   | `wool${number}` | `terra${number}` | `glassC${number}`;
 /** Herramienta que va mejor para cada bloque. */
 export type ToolKind = 'pico' | 'hacha' | 'pala' | 'espada' | null;
@@ -133,7 +133,12 @@ BLOCKS.push(
   D('Generador de monstruos', 5, 'pico', 'spawner', { see: true, needs: 1, drop: null }),
   D('TNT', 0, null, ['tntTop', 'tntSide', 'tntBottom']),
   D('TNT encendida', 0, null, ['tntLit', 'tntLit', 'tntLit'], { light: 1, drop: null }),
+  // Barrera: invisible e irrompible fuera del creativo (para cerrar zonas de un mapa)
+  D('Barrera', Infinity, null, 'barrier', { see: true, drop: null }),
+  D('Pizarra profunda', 3, 'pico', ['deepslateTop', 'deepslate', 'deepslateTop'], { needs: 1 }),
 );
+/** Bloques que no se dibujan (la barrera solo se ve con una barrera en la mano, en el modo creativo). */
+export const INVISIBLE = new Set<number>([B.Barrera]);
 /** Bloques que se usan (se abren) en vez de colocar algo encima. */
 export const USABLE = new Set<number>([B.Mesa, B.Horno, B.HornoEncendido, B.Cofre]);
 export const lightOf = (b: number) => BLOCKS[b]?.light ?? 0;
@@ -236,9 +241,12 @@ export function generateChunk(seed: number, cx: number, cz: number): Uint8Array 
     const x = x0 + lx, z = z0 + lz, h = surfaceHeight(x, z, seed), bio = biomeAt(x, z, seed);
     heights[lx * CHUNK + lz] = h; biomes[lx * CHUNK + lz] = bio;
     const snowy = bio === 'montana' && h > 88 + Math.floor(hash3(x, 1, z, seed) * 3);
+    // Capa profunda: por debajo de 16 bloques (más o menos) la piedra pasa a pizarra profunda
+    const deep = 14 + Math.floor(hash3(x, 7, z, seed) * 3);
     for (let y = 0; y <= h; y++) {
       let b: number;
       if (y === 0 || (y <= 2 && hash3(x, y, z, seed) < 0.5)) b = B.RocaBase;
+      else if (y < deep) b = B.PizarraProfunda;
       else if (y === h) b = bio === 'desierto' ? B.Arena : snowy ? B.PiedraNevada : bio === 'montana' && h > 70 ? B.Piedra : B.Hierba;
       else if (y > h - 4) b = bio === 'desierto' ? B.Arena : bio === 'montana' && h > 70 ? B.Piedra : B.Tierra;
       else b = B.Piedra;
@@ -256,6 +264,15 @@ export function generateChunk(seed: number, cx: number, cz: number): Uint8Array 
       const room = y < 45 && noise3(x / 16, y / 9, z / 16, seed + 59) > 0.74 - (45 - y) * 0.002;
       // Cerca de la superficie solo quedan los túneles (son las entradas); las salas se quedan bajo tierra
       if (tunnel ? depth > 1 || noise2(x / 9, z / 9, seed + 61) > 0.6 : room && depth > 6) c[idx(lx, y, lz)] = B.Aire;
+      // Cavernas profundas: salas enormes cerca del fondo del mundo
+      else if (y > 4 && y < 34 && depth > 10 && noise3(x / 30, y / 12, z / 30, seed + 67) > 0.71 + Math.abs(y - 18) * 0.006) c[idx(lx, y, lz)] = B.Aire;
+    }
+    // Barrancos: grietas estrechas y muy hondas que bajan desde la superficie casi hasta el fondo
+    const rv = Math.abs(noise2(x / 70, z / 70, seed + 73) - 0.5), on = noise2(x / 45, z / 45, seed + 79) > 0.62;
+    const w = 0.006 + noise2(x / 13, z / 13, seed + 83) * 0.008;
+    if (on && rv < w) {
+      const floor = 6 + Math.floor(noise2(x / 11, z / 11, seed + 89) * 8) + Math.floor((rv / w) * 10);
+      for (let y = floor; y <= h; y++) if (c[idx(lx, y, lz)] !== B.RocaBase) c[idx(lx, y, lz)] = B.Aire;
     }
   }
   // Minerales en vetas, por profundidad: carbón arriba, hierro y oro más abajo, diamante y esmeralda en lo más hondo.
@@ -263,14 +280,15 @@ export function generateChunk(seed: number, cx: number, cz: number): Uint8Array 
     [B.Carbon, 100, 0.0045, 7], [B.Hierro, 64, 0.0035, 5], [B.Oro, 32, 0.0016, 4], [B.Diamante, 16, 0.0012, 4], [B.Esmeralda, 22, 0.0006, 2], [B.Lapislazuli, 30, 0.0011, 4], [B.Obsidiana, 9, 0.0007, 5], [B.Grava, 70, 0.0015, 9],
   ];
   for (let lx = 0; lx < CHUNK; lx++) for (let lz = 0; lz < CHUNK; lz++) for (let y = 3; y < H; y++) {
-    if (c[idx(lx, y, lz)] !== B.Piedra) continue;
+    const host = c[idx(lx, y, lz)];
+    if (host !== B.Piedra && host !== B.PizarraProfunda) continue;
     const x = x0 + lx, z = z0 + lz;
     for (let k = 0; k < ORES.length; k++) {
       const [ore, maxY, p, size] = ORES[k];
       if (y > maxY || hash3(x, y, z, seed + 100 + k) >= p) continue;
       for (let i = 0; i < size; i++) {
         const ox = lx + Math.floor(hash3(x, y, i, seed + 200 + k) * 3) - 1, oy = y + Math.floor(hash3(y, i, z, seed + 300 + k) * 3) - 1, oz = lz + Math.floor(hash3(i, x, z, seed + 400 + k) * 3) - 1;
-        if (ox >= 0 && oz >= 0 && ox < CHUNK && oz < CHUNK && oy > 0 && c[idx(ox, oy, oz)] === B.Piedra) c[idx(ox, oy, oz)] = ore;
+        if (ox >= 0 && oz >= 0 && ox < CHUNK && oz < CHUNK && oy > 0 && (c[idx(ox, oy, oz)] === B.Piedra || c[idx(ox, oy, oz)] === B.PizarraProfunda)) c[idx(ox, oy, oz)] = ore;
       }
       break;
     }
@@ -378,8 +396,8 @@ export function generateChunk(seed: number, cx: number, cz: number): Uint8Array 
     for (let y = 4; y < Math.min(h - 6, 50); y++) {
       if (c[idx(lx, y, lz)] !== B.Aire) continue;
       const r = hash3(x, y, z, seed + 130);
-      if (r < 0.004 && c[idx(lx, y - 1, lz)] === B.Piedra) c[idx(lx, y, lz)] = r < 0.002 ? B.SetaMarron : B.SetaRoja;
-      else if (r > 0.996 && c[idx(lx, y + 1, lz)] === B.Piedra) c[idx(lx, y, lz)] = B.Telarana;
+      if (r < 0.004 && isSolid(c[idx(lx, y - 1, lz)])) c[idx(lx, y, lz)] = r < 0.002 ? B.SetaMarron : B.SetaRoja;
+      else if (r > 0.996 && isSolid(c[idx(lx, y + 1, lz)])) c[idx(lx, y, lz)] = B.Telarana;
     }
   }
   return c;

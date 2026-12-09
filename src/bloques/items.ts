@@ -57,7 +57,7 @@ const SPEED = [1, 2, 4, 6, 8]; // a mano, madera, piedra, hierro, diamante
 export const ITEMS = new Map<number, ItemDef>();
 BLOCKS.forEach((b, id) => {
   if (b.name && id !== B.Aire && id !== B.RocaBase && id !== B.HornoEncendido && id !== B.TNTEncendida)
-    ITEMS.set(id, { id, name: b.name, stack: 64, block: id, creativeOnly: id === B.Generador || undefined });
+    ITEMS.set(id, { id, name: b.name, stack: 64, block: id, creativeOnly: id === B.Generador || id === B.Barrera || undefined });
 });
 for (const [id, name] of [[I.Palo, 'Palo'], [I.Carbon, 'Carbón'], [I.LingoteHierro, 'Lingote de hierro'], [I.LingoteOro, 'Lingote de oro'], [I.Diamante, 'Diamante'],
   [I.Manzana, 'Manzana'], [I.CarnePodrida, 'Carne podrida'], [I.CarneAsada, 'Carne asada'], [I.Esmeralda, 'Esmeralda'], [I.Pedernal, 'Pedernal'],

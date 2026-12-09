@@ -310,6 +310,19 @@ Object.assign(PAINT, {
   },
   tntBottom: (x: number, y: number, r: () => number): Px => ({ c: shade([180, 44, 36], (x % 4 === 3 || y % 4 === 3) ? 0.7 : 0.95 + r() * 0.08), h: 0.6 }),
   tntLit: (_x: number, _y: number, r: () => number): Px => ({ c: shade([255, 236, 220], 0.92 + r() * 0.08), h: 0.6 }),
+  barrier: (x: number, y: number): Px => {
+    // Círculo rojo con una raya: solo se ve en el icono y con una barrera en la mano
+    const d = Math.hypot(x - 7.5, y - 7.5), slash = Math.abs((x - 7.5) + (y - 7.5)) < 1.2 && d < 6;
+    return (d > 5.2 && d < 7) || slash ? { c: [220, 40, 40], h: 1 } : { c: [0, 0, 0], h: 0, a: 0 };
+  },
+  deepslate: (x: number, y: number, r: () => number): Px => {
+    const layer = y % 4 === 0 ? 0.82 : 1, v = r();
+    return { c: shade([78, 78, 86], layer * (0.9 + v * 0.18)), h: layer * (0.6 + v * 0.3) };
+  },
+  deepslateTop: (x: number, y: number, r: () => number): Px => {
+    const ring = Math.floor(Math.hypot(x - 7.5, y - 7.5)) % 3 === 0;
+    return { c: shade([84, 84, 92], (ring ? 0.85 : 1) * (0.92 + r() * 0.14)), h: ring ? 0.3 : 0.8 };
+  },
   flowerRed: (x: number, y: number): Px => flower(x, y, [200, 40, 44], [250, 110, 100]),
   flowerYellow: (x: number, y: number): Px => flower(x, y, [240, 196, 30], [255, 236, 120]),
   flowerBlue: (x: number, y: number): Px => flower(x, y, [70, 110, 220], [150, 180, 255]),

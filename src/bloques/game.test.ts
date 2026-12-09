@@ -717,3 +717,67 @@ test('recetas nuevas: TNT, mechero, libro, librería, sopa y manzana dorada se p
   for (const id of ['tnt', 'mechero', 'libro', 'libreria', 'sopa-setas', 'manzana-dorada', 'papel', 'tijeras', 'farol-calabaza', 'cuencos'])
     assert.ok(RECIPES.some((r) => r.id === id), id);
 });
+
+// ---------- Barreras, telaraña, cuevas profundas y mod Ultra realista ----------
+import { explode, MODS as MODS2, isMod as isMod2 } from './game.ts';
+import { INVISIBLE } from './voxel.ts';
+
+test('barrera: fuera del creativo no se rompe ni con TNT; en creativo, sí', () => {
+  const { g, p } = flatGame();
+  g.world.set(22, 11, 20, B.Barrera);
+  holdNew(p, tId('pico', 'diamante'));
+  lookAt(p, 22, 11, 20);
+  run(g, 10);
+  assert.equal(g.world.get(22, 11, 20), B.Barrera, 'ni con pico de diamante');
+  explode(g, 23, 11, 20, null);
+  assert.equal(g.world.get(22, 11, 20), B.Barrera, 'aguanta la explosión');
+  g.mods.add('creativo');
+  p.mine = null;
+  run(g, 0.4);
+  assert.equal(g.world.get(22, 11, 20), B.Aire, 'en creativo se quita');
+  assert.ok(INVISIBLE.has(B.Barrera), 'no se dibuja');
+  assert.ok(ITM.get(B.Barrera)?.creativeOnly, 'solo en creativo');
+});
+
+test('barrera: es sólida, no se puede atravesar', () => {
+  const { g, p } = flatGame();
+  for (let y = 11; y < 14; y++) for (let z = 18; z < 24; z++) g.world.set(22, y, z, B.Barrera);
+  for (let i = 0; i < 40; i++) movePlayer(g, p, { ...IDLE, mx: 1, mz: 0, yaw: 0 }, 1 / 20);
+  assert.ok(p.body.x < 22, `se queda delante (${p.body.x.toFixed(2)})`);
+});
+
+test('telaraña: dentro no se salta y se cae despacio', () => {
+  const { g, p } = flatGame();
+  g.world.set(20, 11, 20, B.Telarana); g.world.set(20, 12, 20, B.Telarana);
+  movePlayer(g, p, { ...IDLE, jump: true }, 1 / 20);
+  assert.ok(p.body.vy <= 0.8, 'no salta');
+  Object.assign(p.body, { y: 30, vy: -10, onGround: false });
+  for (let y = 25; y < 32; y++) g.world.set(20, y, 20, B.Telarana);
+  movePlayer(g, p, { ...IDLE }, 1 / 20);
+  assert.ok(p.body.vy >= -1.5, `cae despacio (${p.body.vy.toFixed(2)})`);
+});
+
+test('cuevas profundas: pizarra profunda en el fondo, cavernas grandes y barrancos', () => {
+  let deep = 0, airLow = 0, total = 0, ravine = 0;
+  for (let cx = -8; cx < 8; cx++) for (let cz = -8; cz < 8; cz++) {
+    const c = genChunk(777, cx, cz);
+    for (let lx = 0; lx < CK; lx++) for (let lz = 0; lz < CK; lz++) {
+      let airCol = 0;
+      for (let y = 1; y < HH; y++) {
+        const b = c[(y * CK + lz) * CK + lx];
+        if (y < 13) { total++; if (b === B.PizarraProfunda) deep++; }
+        if (y > 4 && y < 30 && b === B.Aire) airLow++;
+        if (y >= 10 && y < 40 && b === B.Aire) airCol++;
+      }
+      if (airCol >= 28) ravine++;
+    }
+  }
+  assert.ok(deep / total > 0.5, `pizarra abajo (${(deep / total).toFixed(2)})`);
+  assert.ok(airLow > 4000, `cavernas hondas (${airLow} huecos)`);
+  assert.ok(ravine > 0, 'algún barranco que baja mucho');
+});
+
+test('mod Ultra realista: existe y se acepta', () => {
+  assert.ok(MODS2.includes('realista'));
+  assert.ok(isMod2('realista'));
+});
