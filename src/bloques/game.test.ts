@@ -836,3 +836,79 @@ test('volcanita: aparece muy abajo, en lo más hondo', () => {
   assert.ok(n > 0, 'hay volcanita');
   assert.equal(high, 0, 'solo en lo más hondo');
 });
+
+// ---------- Aldeas, estructuras y aldeanos ----------
+import { villageInCell, villagesNear, chestLoot } from './estructuras.ts';
+import { trade, TRADES, villagerProf, getBox as getBox2 } from './game.ts';
+import { World as W2, generate as gen2 } from './voxel.ts';
+
+test('aldeas: cerca del centro suele haber una, con pozo, puestos de los cuatro oficios, casas y caminos', () => {
+  const seed = 20271;
+  const v = villageInCell(0, 0, seed);
+  assert.ok(v, 'hay aldea');
+  const kinds = v!.parts.map((p) => p.kind);
+  assert.ok(kinds.includes('pozo') && kinds.includes('casa') && kinds.filter((k) => k === 'puesto').length >= 4);
+  assert.deepEqual([...new Set(v!.parts.filter((p) => p.kind === 'puesto').map((p) => p.prof))].sort(), [0, 1, 2, 3]);
+  const w = gen2(seed);
+  let doors = 0, wool = 0, path = 0, chests = 0;
+  for (let x = v!.x - 30; x < v!.x + 30; x++) for (let z = v!.z - 30; z < v!.z + 30; z++) for (let y = v!.y - 6; y < v!.y + 14; y++) {
+    const b = w.get(x, y, z);
+    if (isDoor(b)) doors++; if (b >= B.Lana && b < B.Lana + 16) wool++; if (b === B.Grava) path++; if (b === B.Cofre) chests++;
+  }
+  assert.ok(doors >= 6, `puertas (${doors})`); assert.ok(wool > 20, `toldos (${wool})`); assert.ok(path > 30, `caminos (${path})`); assert.ok(chests >= 4, `cofres (${chests})`);
+  assert.equal(villagesNear(v!.x, v!.z, 10, seed).length, 1);
+});
+
+test('estructuras: mazmorras con generador y templos o torres en el mundo', () => {
+  const w = gen2(4242);
+  let gens = 0, cincel = 0, bricks = 0;
+  for (let cx = -10; cx < 10; cx++) for (let cz = -10; cz < 10; cz++) {
+    const c = w.chunkData(cx, cz);
+    for (const b of c) { if (b === B.Generador) gens++; if (b === B.AreniscaCincelada) cincel++; if (b === B.LadrillosAgrietados) bricks++; }
+  }
+  assert.ok(gens > 3, `mazmorras (${gens})`);
+  assert.ok(cincel > 0 || bricks > 0, 'algún templo o torre');
+});
+
+test('cofres de estructuras: traen botín la primera vez y siempre el mismo', () => {
+  const a = chestLoot(5, 10, 30, 10, B.Adoquin, true), b = chestLoot(5, 10, 30, 10, B.Adoquin, true);
+  assert.deepEqual(a, b);
+  let total = 0;
+  for (let i = 0; i < 40; i++) total += chestLoot(5, i, 30, 7, B.Adoquin, true).length;
+  assert.ok(total > 40, 'casi siempre hay algo');
+  const { g } = flatGame();
+  g.world.set(25, 11, 25, B.Cofre);
+  const box = getBox2(g, 25, 11, 25)!;
+  assert.equal(box.slots.filter(Boolean).length, chestLoot(g.seed, 25, 11, 25, B.Piedra, false).length);
+});
+
+test('aldeanos: aparecen en su aldea, no atacan, no se van de día y comercian con esmeraldas', () => {
+  const seed = 20271;
+  const v = villageInCell(0, 0, seed)!;
+  const g = newGame(seed, () => 0.4);
+  g.spawnT = 0;
+  const p = addPlayer(g, 'p1', 'Tú');
+  const y = g.world.top(v.x + 3, v.z + 3);
+  Object.assign(p.body, { x: v.x + 3.5, y: y + 1, z: v.z + 3.5, onGround: true });
+  g.time = 60; // de día
+  run(g, 30);
+  const vs = g.mobs.filter((m) => m.kind === 'aldeano');
+  assert.ok(vs.length >= 4, `aldeanos (${vs.length})`);
+  assert.equal(p.hp, MAX_HP, 'no hacen daño');
+  // Comerciar: el granjero compra calabazas por esmeraldas
+  const m = vs[0];
+  Object.assign(p.body, { x: m.body.x + 1, y: m.body.y, z: m.body.z });
+  const prof = villagerProf(m.id), t = TRADES[prof][0];
+  p.inv.fill(null); addItem(p.inv, t.give[0], t.give[1]);
+  assert.ok(trade(g, 'p1', m.id, 0));
+  assert.equal(countInv(p.inv, t.give[0]), 0); assert.equal(countInv(p.inv, t.get[0]), t.get[1]);
+  assert.equal(trade(g, 'p1', m.id, 0), false, 'sin lo que pide, no hay trato');
+  Object.assign(p.body, { x: m.body.x + 30 });
+  addItem(p.inv, t.give[0], t.give[1]);
+  assert.equal(trade(g, 'p1', m.id, 0), false, 'de lejos, no');
+});
+
+test('comercio: todos los tratos usan objetos que existen', () => {
+  for (const list of TRADES) for (const t of list) { assert.ok(ITM.has(t.give[0]), `${t.give[0]}`); assert.ok(ITM.has(t.get[0]), `${t.get[0]}`); }
+  void W2;
+});

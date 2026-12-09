@@ -46,6 +46,13 @@ export const MOB_LOOKS: Record<'zombi' | 'esqueleto' | 'sombra', Look> = {
   esqueleto: { skin: 0xd9d4c4, hair: 0xd9d4c4, shirt: 0xd9d4c4, pants: 0xcfcab8, shoes: 0xbdb8a6, curly: false, stripes: false, sleeves: false, collar: false, wide: 0.7, face: 'calavera' },
 };
 
+/** Aldeanos (diseño propio del juego): ropa del color de su oficio. Granjero, herrero, bibliotecaria y albañil. */
+export const VILLAGER_LOOKS: Look[] = [
+  { skin: 0xc68a62, hair: 0xd8b25a, shirt: 0x6b8f3a, pants: 0x5a4632, shoes: 0x3a2a1c, curly: false, stripes: false, sleeves: true, collar: true, wide: 1.0 },
+  { skin: 0x8a5a3c, hair: 0x1a1410, shirt: 0x2e2e34, pants: 0x3a3a42, shoes: 0x1c1c20, curly: false, stripes: false, sleeves: false, collar: false, wide: 1.12 },
+  { skin: 0xe0b08a, hair: 0x6a3a1c, shirt: 0xa8342c, pants: 0x2a3550, shoes: 0x2a1c14, curly: true, stripes: false, sleeves: true, collar: true, wide: 0.92 },
+  { skin: 0xb07a52, hair: 0x3a2a1c, shirt: 0xd07a2a, pants: 0x4a4a52, shoes: 0x2c2c30, curly: false, stripes: true, sleeves: true, collar: false, wide: 1.05 },
+];
 function faceTex(l: Look) {
   if (l.face === 'zombi') return pixelTex(8, 8, (g) => {
     g.fillStyle = hex(l.skin); g.fillRect(0, 0, 8, 8);

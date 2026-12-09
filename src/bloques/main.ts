@@ -10,7 +10,8 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { World, generate, spawnPoint, raycast, moveBody, BLOCKS, B, USABLE, lightOf, unkey, CHUNK, H, type Tex, type Body } from './voxel.ts';
 import { newGame, addPlayer, step, place, selectSlot, moveSlot, respawn, lookDir, sunLight, isNight, dayPhase, stationsNear, verityCommand, boxMove, getBox, FURNACE, type Box,
   walkSpeed, jumpSpeed, MODS, MOD_INFO, MAX_HP, MAX_FOOD, EYE, REACH, type Game, type GEvent, type Look, type MobKind, type ModId, type VerityCmd,
-  gridPut, gridTake, gridFill, gridCraft, setGridSize, armorEquip, armorTake, creativeGive, creativeTrash, isAnimal, dropItem } from './game.ts';
+  gridPut, gridTake, gridFill, gridCraft, setGridSize, armorEquip, armorTake, creativeGive, creativeTrash, isAnimal, dropItem, villagerProf, trade, TRADES } from './game.ts';
+import { OFICIO_NAME, villageInCell } from './estructuras.ts';
 import { verity } from './verity.ts';
 import { ITEMS, RECIPES, HOTBAR, SLOTS, count, itemName, toolId, SMELT, FUEL, SMELT_SECONDS, matchGrid, recipeLayout, GRID_CELLS, ARMOR_PIECES, armorId, I, type Slot, type Station, type Recipe, type RecipeCat } from './items.ts';
 import type { IconName } from '../ui/icons.ts';
@@ -21,7 +22,7 @@ import MeshWorker from './mesh.worker.ts?worker&inline';
 import type { MeshResult, Packed } from './mesh.worker.ts';
 import { buildAtlas, setAnisotropy, type TexName } from './textures.ts';
 import { itemIcon, itemModel } from './itemart.ts';
-import { makePerson, animatePerson, makeSpider, animateSpider, MOB_LOOKS, makeAnimal, animateAnimal, dressArmor, type Person, type Spider, type Animal, type AnimalKind } from './models.ts';
+import { makePerson, animatePerson, makeSpider, animateSpider, MOB_LOOKS, VILLAGER_LOOKS, makeAnimal, animateAnimal, dressArmor, type Person, type Spider, type Animal, type AnimalKind } from './models.ts';
 import { fpInput, applyLook } from './controls.ts';
 import { sfx, unlock, isMuted, setMuted } from '../shooter/audio.ts';
 import { normalizeForFilter } from '../shooter/moderation.ts';
@@ -445,8 +446,30 @@ function usableAhead(): { what: 'mesa' | 'horno' | 'cofre'; x: number; y: number
   if (!USABLE.has(b)) return null;
   return { what: b === B.Mesa ? 'mesa' : b === B.Cofre ? 'cofre' : 'horno', x: hit.x, y: hit.y, z: hit.z };
 }
+/** Aldeano al que se apunta (y que no tapa ningún bloque), o null. */
+function villagerAhead(): number | null {
+  const d = lookDir(yaw, pitch), ox = me.body.x, oy = me.body.y + EYE, oz = me.body.z;
+  const hit = raycast(world, ox, oy, oz, d[0], d[1], d[2], REACH);
+  let best: number | null = null, bestT = hit ? hit.dist : REACH;
+  for (const m of mobs) {
+    if (m.kind !== 'aldeano') continue;
+    // Rayo contra la caja del aldeano
+    const lo = [m.x - 0.35, m.y, m.z - 0.35], hi = [m.x + 0.35, m.y + 1.95, m.z + 0.35], o = [ox, oy, oz];
+    let t0 = 0, t1 = bestT;
+    for (let k = 0; k < 3 && t0 <= t1; k++) {
+      if (Math.abs(d[k]) < 1e-9) { if (o[k] < lo[k] || o[k] > hi[k]) t0 = Infinity; continue; }
+      const a = (lo[k] - o[k]) / d[k], b = (hi[k] - o[k]) / d[k];
+      t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
+    }
+    if (t0 <= t1 && t0 < bestT) { bestT = t0; best = m.id; }
+  }
+  return best;
+}
 function doPlace() {
   if (!playing || inMenu() || !me.alive) return;
+  // Hablar con un aldeano para comerciar
+  const vid = villagerAhead();
+  if (vid !== null) { placeSwing = 1; openTrade(vid); return; }
   // Usar una mesa, un horno o un cofre en vez de colocar algo
   const use = usableAhead();
   if (use) { placeSwing = 1; sfx.pickup(); if (use.what === 'mesa') openInventory(true); else openBox(use.what, use.x, use.y, use.z); return; }
@@ -864,7 +887,8 @@ function mobFor(id: number, kind: MobKind, x: number, y: number, z: number) {
   if (!v) {
     v = { kind, px: x, pz: z };
     const root = isAnimal(kind) ? (v.a = makeAnimal(kind as AnimalKind)).root
-      : kind === 'arana' ? (v.s = makeSpider()).root : (v.p = makePerson(MOB_LOOKS[kind as 'zombi' | 'esqueleto' | 'sombra'])).root;
+      : kind === 'arana' ? (v.s = makeSpider()).root
+        : (v.p = makePerson(kind === 'aldeano' ? VILLAGER_LOOKS[villagerProf(id)] : MOB_LOOKS[kind as 'zombi' | 'esqueleto' | 'sombra'])).root;
     if (kind === 'sombra') {
       // Más alta y con ojos que brillan en la oscuridad
       root.scale.set(1, 1.25, 1);
@@ -953,6 +977,7 @@ function flushEvents(evs: GEvent[]) {
       case 'shoot': sfx.enemyShoot(); break;
       case 'smelt': if (Math.hypot(ev.x - me.body.x, ev.z - me.body.z) < 8) sfx.pickup(); if (!$('box').hidden) renderBox(); break;
       case 'drop': if (mine) sfx.pickup(); break;
+      case 'trade': if (mine) { sfx.pickup(); toast(`Has conseguido: ${ev.n} ${itemName(ev.item).toLowerCase()}`); } break;
       case 'door': if (Math.hypot(ev.x - me.body.x, ev.z - me.body.z) < 16) sfx.hit(); break;
       case 'fuse': if (Math.hypot(ev.x - me.body.x, ev.z - me.body.z) < 24) sfx.fuse(); break;
       case 'boom': {
@@ -1528,6 +1553,7 @@ function frame(now: number) {
       animatePerson(v.p, Math.min(speed, 5), dt, now / 1000, false, reduceMotion.matches);
       if (m.kind === 'zombi') { v.p.armL.rotation.x = -1.45; v.p.armR.rotation.x = -1.45; } // brazos al frente
       if (m.kind === 'esqueleto') { v.p.armR.rotation.x = -1.5; v.p.armL.rotation.x = -1.3; v.p.armL.rotation.z = 0.4; }
+      if (m.kind === 'aldeano') { v.p.armL.rotation.set(-0.9, 0, 0.5); v.p.armR.rotation.set(-0.9, 0, -0.5); } // brazos cruzados
       if (m.kind === 'sombra') { v.p.armL.rotation.x = 0; v.p.armR.rotation.x = 0; v.p.body.position.y = 0; }
       for (const mat of v.p.mats) mat.emissive.setRGB(m.hit ? 0.7 : 0, 0, 0);
     } else if (v.a) animateAnimal(v.a, Math.min(speed, 5), dt, now / 1000, m.hit, reduceMotion.matches);
@@ -1635,7 +1661,7 @@ function frame(now: number) {
   }
   showBarriers(playing && me.alive && me.inv[me.sel]?.id === B.Barrera, dt);
   crosshair.classList.toggle('hit', !!hit);
-  if (!$('box').hidden) { boxRefreshT -= dt; if (boxRefreshT <= 0) { boxRefreshT = 0.25; renderBox(); } }
+  if (!$('box').hidden) { boxRefreshT -= dt; if (boxRefreshT <= 0) { boxRefreshT = 0.25; if (tradeWith !== null) renderTrade(); else renderBox(); } }
   const usable = !!hit && USABLE.has(world.get(hit.x, hit.y, hit.z));
   if (usable !== placeShowsUse) { placeShowsUse = usable; $('placeBtn').innerHTML = icon(usable ? 'pointer' : 'box'); }
   fx.update(dt);
@@ -1658,7 +1684,7 @@ requestAnimationFrame(frame);
 
 // Para pruebas automatizadas
 Object.assign(window, {
-  __mode: () => mode, __me: () => me, __game: () => game, __world: () => world, __look: (y: number, p: number) => { yaw = y; pitch = p; },
+  __aldea: () => { if (!game) return null; for (let r = 0; r < 4; r++) for (let gx = -r; gx <= r; gx++) for (let gz = -r; gz <= r; gz++) { const v = villageInCell(gx, gz, game.seed); if (v) return v; } return null; }, __mode: () => mode, __me: () => me, __game: () => game, __world: () => world, __look: (y: number, p: number) => { yaw = y; pitch = p; },
   __paused: () => paused, __net: () => net, __use: () => doPlace(), __ahead: () => usableAhead(), __inMenu: () => inMenu(), __playing: () => playing, __others: () => others, __joined: () => joinedWorld, __time: () => time, __mobs: () => mobs,
 });
 
@@ -1816,6 +1842,7 @@ function openBoxData(): Box | null {
   return b && b.x === openAt.x && b.y === openAt.y && b.z === openAt.z ? b : null;
 }
 function openBox(what: 'horno' | 'cofre', x: number, y: number, z: number) {
+  if (tradeWith !== null) closeBox(false);
   openAt = { what, x, y, z };
   boxOpenedAt = performance.now();
   releaseTouches(); keys.clear();
@@ -1832,10 +1859,51 @@ function openBox(what: 'horno' | 'cofre', x: number, y: number, z: number) {
   renderBox();
   $('boxClose').focus({ preventScroll: true });
 }
+let tradeWith: number | null = null;
+function openTrade(id: number) {
+  tradeWith = id; openAt = null;
+  releaseTouches(); keys.clear();
+  if (locked()) document.exitPointerLock();
+  const prof = villagerProf(id);
+  $('boxKicker').textContent = 'Comerciar';
+  $('boxTitle').textContent = OFICIO_NAME[prof];
+  $('boxHelp').textContent = 'La moneda de la aldea es la esmeralda. Véndele lo que pide para ganar esmeraldas y cámbialas por lo que ofrece.';
+  $('furnaceUi').hidden = true; $('chestUi').hidden = true; $('tradeUi').hidden = false; $('boxInvSec').hidden = true; $('box').classList.add('trading'); $('boxInTitle').textContent = 'Tratos';
+  $('box').hidden = false;
+  renderTrade();
+  $('boxClose').focus({ preventScroll: true });
+}
+function renderTrade() {
+  if (tradeWith === null) return;
+  const m = mobs.find((q) => q.id === tradeWith);
+  if (!m || Math.hypot(m.x - me.body.x, m.z - me.body.z) > REACH + 2) { closeBox(); toast('El aldeano se ha ido'); return; }
+  const list = $('tradeUi');
+  const sig = TRADES[villagerProf(m.id)].map((t) => count(me.inv, t.give[0])).join(',');
+  if (list.dataset.sig === `${tradeWith}:${sig}`) return; // nada ha cambiado
+  list.dataset.sig = `${tradeWith}:${sig}`;
+  list.innerHTML = '';
+  TRADES[villagerProf(m.id)].forEach((t, i) => {
+    const have = count(me.inv, t.give[0]), can = have >= t.give[1];
+    const el = document.createElement('div');
+    el.className = `trade${can ? '' : ' off'}`;
+    el.innerHTML = `<div class="it"><img src="${itemIcon(t.give[0], atlas)}" alt="" /><span class="give"></span></div><span class="arrow">${icon('arrowRight')}</span><div class="it"><img src="${itemIcon(t.get[0], atlas)}" alt="" /><span class="get"></span></div>`;
+    const give = el.querySelector('.give')!;
+    give.textContent = `${t.give[1]} ${itemName(t.give[0])}`;
+    if (!can) { const miss = document.createElement('span'); miss.className = 'miss'; miss.textContent = ` (tienes ${have})`; give.appendChild(miss); }
+    el.querySelector('.get')!.textContent = `${t.get[1]} ${itemName(t.get[0])}`;
+    const b = document.createElement('button');
+    b.className = 'btn small'; b.textContent = 'Cambiar'; b.disabled = !can;
+    b.setAttribute('aria-label', `Dar ${t.give[1]} ${itemName(t.give[0])} y recibir ${t.get[1]} ${itemName(t.get[0])}`);
+    b.addEventListener('click', () => { const id = tradeWith!; act((g) => trade(g, myId, id, i), { t: 'mtrade', id, i }); list.dataset.sig = ''; setTimeout(renderTrade, 150); });
+    el.appendChild(b);
+    list.appendChild(el);
+  });
+}
 function closeBox(relock = true) {
   if ($('box').hidden) return;
   $('box').hidden = true;
-  if (mode === 'multi') net.send({ t: 'mclose' });
+  if (mode === 'multi' && openAt) net.send({ t: 'mclose' });
+  if (tradeWith !== null) { tradeWith = null; $('tradeUi').hidden = true; $('boxInvSec').hidden = false; $('tradeUi').dataset.sig = ''; $('box').classList.remove('trading'); $('boxInTitle').textContent = 'Dentro'; }
   openAt = null;
   if (relock && playing) lockPointer();
 }

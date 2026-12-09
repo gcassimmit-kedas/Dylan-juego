@@ -27,7 +27,9 @@ export type MClientMsg =
   /** Modo creativo: coger un objeto o tirar una casilla. */
   | { t: 'mgive'; id: number } | { t: 'mtrash'; i: number }
   /** Soltar al suelo uno o todos los objetos de una casilla (por defecto, la de la mano). */
-  | { t: 'mdrop'; all?: boolean; i?: number };
+  | { t: 'mdrop'; all?: boolean; i?: number }
+  /** Cambiar con un aldeano (número del aldeano y del trato). */
+  | { t: 'mtrade'; id: number; i: number };
 
 /** Jugador tal como viaja por la red. */
 export interface NetP { id: string; name: string; look: Look; x: number; y: number; z: number; yaw: number; pitch: number; hp: number; alive: boolean; held: number | null; away: boolean; mine: [number, number, number, number] | null;
@@ -57,7 +59,7 @@ export type MServerMsg =
   | { t: 'ms'; s: MSnapshot }
   | { t: 'error'; msg: string } | { t: 'notice'; msg: string } | { t: 'kicked'; msg: string };
 
-export const MOB_KINDS: MobKind[] = ['zombi', 'esqueleto', 'arana', 'sombra', 'cerdo', 'vaca', 'gallina', 'oveja'];
+export const MOB_KINDS: MobKind[] = ['zombi', 'esqueleto', 'arana', 'sombra', 'cerdo', 'vaca', 'gallina', 'oveja', 'aldeano'];
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 export function encodeSnapshot(g: Game, tick: number, pid: string, events: GEvent[], changes: [number, number][], box?: { x: number; y: number; z: number } & Box): MSnapshot {

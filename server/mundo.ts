@@ -3,7 +3,7 @@
 // Un mundo vacío se guarda 10 minutos en memoria por si alguien vuelve con el enlace; después desaparece.
 import { WebSocket } from 'ws';
 import { randomBytes } from 'node:crypto';
-import { newGame, addPlayer, removePlayer, step, place, craft, selectSlot, moveSlot, respawn, getPlayer, verityCommand, isMod, boxMove, getBox, gridPut, gridTake, gridFill, gridCraft, setGridSize, armorEquip, armorTake, creativeGive, creativeTrash, dropItem, type Game, type Look, type ModId, type VerityCmd } from '../src/bloques/game.ts';
+import { newGame, addPlayer, removePlayer, step, place, craft, selectSlot, moveSlot, respawn, getPlayer, verityCommand, isMod, boxMove, getBox, gridPut, gridTake, gridFill, gridCraft, setGridSize, armorEquip, armorTake, creativeGive, creativeTrash, dropItem, trade, type Game, type Look, type ModId, type VerityCmd } from '../src/bloques/game.ts';
 import { encodeSnapshot, clampMInput, isLook, MAX_PLAYERS, TICK_HZ, type MClientMsg, type MServerMsg, type WorldInfo } from '../src/bloques/protocol.ts';
 import { randomServerName, roomPaused, reportsToKick } from '../src/shooter/protocol.ts';
 
@@ -147,6 +147,7 @@ export function onWorldMessage(c: MClient, m: MClientMsg, save: (entry: object) 
     case 'marmor': if (g) { const i = Math.floor(Number(m.i)); if (m.op === 'equip') armorEquip(g, c.pid, i); else if (m.op === 'take') armorTake(g, c.pid, i); } return true;
     case 'mgive': if (g) creativeGive(g, c.pid, Math.floor(Number(m.id))); return true;
     case 'mtrash': if (g) creativeTrash(g, c.pid, Math.floor(Number(m.i))); return true;
+    case 'mtrade': if (g) trade(g, c.pid, Math.floor(Number(m.id)), Math.floor(Number(m.i))); return true;
     case 'mdrop': if (g) dropItem(g, c.pid, !!m.all, m.i === undefined ? undefined : Math.floor(Number(m.i))); return true;
   }
   return false;

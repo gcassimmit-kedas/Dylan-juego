@@ -4,6 +4,8 @@
 
 // ---------- Bloques ----------
 
+import { placeStructures } from './estructuras.ts';
+
 export const B = {
   Aire: 0, Hierba: 1, Tierra: 2, Piedra: 3, Adoquin: 4, Tronco: 5, Hojas: 6, Tablas: 7, Arena: 8, Grava: 9,
   Carbon: 10, Hierro: 11, Oro: 12, Diamante: 13, RocaBase: 14, Mesa: 15, Antorcha: 16, Horno: 17, Cofre: 18, HornoEncendido: 19,
@@ -163,14 +165,14 @@ export const isSee = (b: number) => BLOCKS[b]?.see ?? true;
 
 // ---------- Ruido determinista ----------
 
-function hash3(x: number, y: number, z: number, seed: number): number {
+export function hash3(x: number, y: number, z: number, seed: number): number {
   let h = (x * 374761393 + y * 668265263 + z * 2147483647 + seed * 144269504) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
 }
 /** Azar bien mezclado por casilla (para repartir árboles y plantas sin que salgan en filas). */
-function rand2(a: number, b: number, salt: number, seed: number): number {
+export function rand2(a: number, b: number, salt: number, seed: number): number {
   let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35) ^ Math.imul(salt + seed, 0x27d4eb2f);
   h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
@@ -416,6 +418,8 @@ export function generateChunk(seed: number, cx: number, cz: number): Uint8Array 
       else if (r > 0.996 && isSolid(c[idx(lx, y + 1, lz)])) c[idx(lx, y, lz)] = B.Telarana;
     }
   }
+  // Aldeas, torres en ruinas, templos y mazmorras
+  placeStructures(c, seed, cx, cz);
   return c;
 }
 

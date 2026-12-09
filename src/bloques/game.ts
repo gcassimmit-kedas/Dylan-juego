@@ -2,8 +2,9 @@
 // daño por caída, regeneración, día y noche, monstruos y muerte. Lógica pura: la ejecutan el navegador
 // (un jugador, sin conexión) y el servidor (mundos compartidos, donde manda el servidor).
 import { generate, spawnPoint, raycast, moveBody, bodyBlocked, isSolid, World, B, H, BLOCKS, USABLE, lightOf, key, unkey, isDoor, doorId, doorInfo, type Body } from './voxel.ts';
-import { newInventory, addItem, removeItem, breakTime, dropOf, attackDamage, recipeById, craft as craftInv, cannotCraft, ITEMS, HOTBAR, swapSlots, FOOD, I, SMELT, FUEL, SMELT_SECONDS, matchGrid, recipeLayout, GRID_CELLS, armorReduce, count, type Slot, type Station, type Recipe } from './items.ts';
+import { newInventory, addItem, removeItem, breakTime, dropOf, attackDamage, recipeById, craft as craftInv, cannotCraft, ITEMS, HOTBAR, swapSlots, FOOD, I, SMELT, FUEL, SMELT_SECONDS, matchGrid, recipeLayout, GRID_CELLS, armorReduce, count, toolId, armorId, type Slot, type Station, type Recipe } from './items.ts';
 import { JUMP_SPEED } from './voxel.ts';
+import { villagesNear, chestLoot } from './estructuras.ts';
 
 export const MAX_HP = 20; // 10 corazones
 export const EYE = 1.62;
@@ -52,11 +53,17 @@ export interface Player {
   flying: boolean;
 }
 /** La sombra (mod de terror) no ataca: aparece lejos, te observa y desaparece cuando la miras. */
-export type MobKind = 'zombi' | 'esqueleto' | 'arana' | 'sombra' | 'cerdo' | 'vaca' | 'gallina' | 'oveja';
+export type MobKind = 'zombi' | 'esqueleto' | 'arana' | 'sombra' | 'cerdo' | 'vaca' | 'gallina' | 'oveja' | 'aldeano';
 export const ANIMALS: MobKind[] = ['cerdo', 'vaca', 'gallina', 'oveja'];
 export const isAnimal = (k: MobKind) => ANIMALS.includes(k);
+/** Seres que no atacan: los animales y los aldeanos. No desaparecen de día. */
+export const isPassive = (k: MobKind) => k === 'aldeano' || ANIMALS.includes(k);
+/** Oficio de un aldeano (sale de su número, así el servidor no tiene que enviarlo). */
+export const villagerProf = (id: number) => id % 4;
 /** panic: segundos que le quedan huyendo (animales golpeados). */
-export interface Mob { id: number; kind: MobKind; body: Body; yaw: number; hp: number; cd: number; flash: number; wanderT: number; wx: number; wz: number; burn: number; panic?: number }
+export interface Mob { id: number; kind: MobKind; body: Body; yaw: number; hp: number; cd: number; flash: number; wanderT: number; wx: number; wz: number; burn: number; panic?: number;
+  /** Aldeano: centro de su aldea (no se aleja mucho de ella). */
+  home?: [number, number] }
 /** owner: quien la disparó (las de los jugadores dan a los seres; las de los esqueletos, a los jugadores). */
 export interface Arrow { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; owner?: string }
 
@@ -69,7 +76,7 @@ export type GEvent =
   | { kind: 'pickup'; pid: string; item: number; n: number } | { kind: 'join'; pid: string } | { kind: 'leave'; pid: string }
   | { kind: 'smelt'; x: number; y: number; z: number; item: number } | { kind: 'open'; pid: string; what: 'mesa' | 'horno' | 'cofre' }
   | { kind: 'eat'; pid: string; item: number } | { kind: 'drop'; pid: string; item: number }
-  | { kind: 'fuse'; x: number; y: number; z: number } | { kind: 'door'; x: number; y: number; z: number; open: boolean } | { kind: 'boom'; x: number; y: number; z: number } | { kind: 'vanish'; x: number; y: number; z: number; near: boolean } | { kind: 'verity'; pid: string; what: string };
+  | { kind: 'trade'; pid: string; item: number; n: number } | { kind: 'fuse'; x: number; y: number; z: number } | { kind: 'door'; x: number; y: number; z: number; open: boolean } | { kind: 'boom'; x: number; y: number; z: number } | { kind: 'vanish'; x: number; y: number; z: number; near: boolean } | { kind: 'verity'; pid: string; what: string };
 
 const MOB: Record<MobKind, { hp: number; speed: number; dmg: number; hw: number; h: number; range: number }> = {
   zombi: { hp: 20, speed: 2.6, dmg: 3, hw: 0.3, h: 1.9, range: 1.3 },
@@ -80,6 +87,7 @@ const MOB: Record<MobKind, { hp: number; speed: number; dmg: number; hw: number;
   vaca: { hp: 10, speed: 1.6, dmg: 0, hw: 0.45, h: 1.4, range: 0 },
   gallina: { hp: 4, speed: 1.9, dmg: 0, hw: 0.2, h: 0.7, range: 0 },
   oveja: { hp: 8, speed: 1.7, dmg: 0, hw: 0.45, h: 1.3, range: 0 },
+  aldeano: { hp: 20, speed: 1.5, dmg: 0, hw: 0.3, h: 1.9, range: 0 },
 };
 export const MOB_SIZE = Object.fromEntries(Object.entries(MOB).map(([k, v]) => [k, { hw: v.hw, h: v.h }])) as Record<MobKind, { hw: number; h: number }>;
 
@@ -571,7 +579,7 @@ export function movePlayer(g: Game, p: Player, inp: PInput, dt: number): number 
 function hitMob(g: Game, m: Mob, dmg: number, fromX: number, fromZ: number, owner: string | null) {
   m.hp -= dmg; m.flash = 0.25;
   const dx = m.body.x - fromX, dz = m.body.z - fromZ, d = Math.hypot(dx, dz) || 1;
-  if (isAnimal(m.kind)) { m.panic = 5; m.yaw = Math.atan2(dx, dz); } // huye del que le pega
+  if (isPassive(m.kind)) { m.panic = 5; m.yaw = Math.atan2(dx, dz); } // huye del que le pega
   m.body.vx += (dx / d) * 6; m.body.vz += (dz / d) * 6; m.body.vy = Math.max(m.body.vy, 5);
   g.events.push({ kind: 'mobHurt', id: m.id });
   if (m.hp <= 0) {
@@ -652,6 +660,7 @@ function stepPlayer(g: Game, p: Player, dt: number) {
   if (p.mine.t >= p.mine.need) {
     let drop = isCreative(g) ? null : dropOf(b, held(p));
     if (drop === B.Grava && g.rand() < 0.15) drop = I.Pedernal; // la grava a veces suelta pedernal
+    if (b === B.Cofre) boxAt(g, hit.x, hit.y, hit.z); // un cofre de una estructura suelta su botín
     setBlock(g, hit.x, hit.y, hit.z, B.Aire);
     // Una puerta se quita entera (la otra mitad no suelta nada más)
     if (isDoor(b)) { const oy = doorInfo(b).upper ? hit.y - 1 : hit.y + 1; if (isDoor(g.world.get(hit.x, oy, hit.z))) setBlock(g, hit.x, oy, hit.z, B.Aire); }
@@ -745,6 +754,10 @@ function stepAnimal(g: Game, m: Mob, dt: number) {
   } else {
     m.wanderT -= dt;
     if (m.wanderT <= 0) { m.wanderT = 2 + g.rand() * 5; const a = g.rand() * Math.PI * 2; const go = g.rand() < 0.5; m.wx = go ? Math.sin(a) : 0; m.wz = go ? Math.cos(a) : 0; }
+    // El aldeano vuelve hacia el centro de su aldea si se ha alejado
+    if (m.home && Math.hypot(m.home[0] - m.body.x, m.home[1] - m.body.z) > 22) {
+      const a = Math.atan2(m.home[0] - m.body.x, m.home[1] - m.body.z); m.wx = Math.sin(a); m.wz = Math.cos(a);
+    }
     wx = m.wx * s.speed * 0.5; wz = m.wz * s.speed * 0.5;
     if (wx || wz) m.yaw = Math.atan2(wx, wz);
   }
@@ -757,6 +770,34 @@ function stepAnimal(g: Game, m: Mob, dt: number) {
 }
 
 /** De día aparecen animales sobre la hierba, cerca de los jugadores (pocos a la vez). */
+/** Aldeanos: cada aldea cercana a un jugador tiene los suyos (uno por puesto y alguno más), de día y de noche. */
+function trySpawnVillagers(g: Game) {
+  for (const p of g.players) {
+    if (!p.alive || p.away) continue;
+    for (const v of villagesNear(p.body.x, p.body.z, 40, g.seed)) {
+      if (Math.hypot(v.x - p.body.x, v.z - p.body.z) > 44) continue;
+      // Solo si la aldea está de verdad en el mundo (su pozo sigue ahí)
+      const well = v.parts[0];
+      if (g.world.get(well.x, well.y, well.z) !== (v.desert ? B.Arenisca : B.Adoquin)) continue;
+      const mine = g.mobs.filter((m) => m.kind === 'aldeano' && m.home && m.home[0] === v.x && m.home[1] === v.z);
+      const stalls = v.parts.filter((q) => q.kind === 'puesto');
+      // Los que falten salen todos a la vez; el de cada oficio, delante de su puesto
+      for (let k = mine.length; k < stalls.length + 2; k++) {
+        const want = villagerProf(g.nextId), st = stalls.find((q) => q.prof === want) ?? stalls[0];
+        // Delante del puesto (hacia el pozo), a ras de suelo; si no, junto al pozo
+        let sx = v.x + 3, sz = v.z + 3, y = v.y;
+        if (st) {
+          const [W, D] = st.rot % 2 ? [st.d, st.w] : [st.w, st.d], cx = st.x + W / 2, cz = st.z + D / 2, l = Math.hypot(v.x - cx, v.z - cz) || 1;
+          sx = Math.floor(cx + ((v.x - cx) / l) * 4); sz = Math.floor(cz + ((v.z - cz) / l) * 4); y = st.y;
+        }
+        while (y < H - 3 && isSolid(g.world.get(sx, y + 1, sz))) y++;
+        if (isSolid(g.world.get(sx, y + 2, sz))) { g.nextId++; continue; }
+        const m = spawnMob(g, 'aldeano', sx + 0.5, y + 1, sz + 0.5);
+        m.home = [v.x, v.z];
+      }
+    }
+  }
+}
 function trySpawnAnimal(g: Game) {
   if (isNight(g)) return;
   const targets = g.players.filter((p) => p.alive && !p.away);
@@ -773,7 +814,7 @@ function trySpawnAnimal(g: Game) {
 }
 
 function stepMob(g: Game, m: Mob, dt: number) {
-  if (isAnimal(m.kind)) { stepAnimal(g, m, dt); return; }
+  if (isPassive(m.kind)) { stepAnimal(g, m, dt); return; }
   if (m.kind === 'sombra') { stepShadow(g, m, dt); return; }
   const s = MOB[m.kind];
   const terror = g.mods.has('terror'), survival = g.mods.has('supervivencia');
@@ -832,10 +873,10 @@ export function step(g: Game, dt: number) {
   stepFuses(g, dt);
   for (const p of g.players) stepPlayer(g, p, dt);
   g.spawnT -= dt;
-  if (g.spawnT <= 0) { g.spawnT = g.mods.has('terror') ? 1.2 : 2; trySpawn(g); if (g.rand() < 0.35) trySpawnAnimal(g); }
+  if (g.spawnT <= 0) { g.spawnT = g.mods.has('terror') ? 1.2 : 2; trySpawn(g); if (g.rand() < 0.35) trySpawnAnimal(g); trySpawnVillagers(g); }
   for (const m of g.mobs) stepMob(g, m, dt);
   // Al amanecer se esfuman todos los monstruos, también los de las cuevas (los animales se quedan)
-  if (!isNight(g)) for (const m of g.mobs) if (m.hp > 0 && !isAnimal(m.kind)) { m.hp = 0; g.events.push({ kind: 'vanish', x: m.body.x, y: m.body.y, z: m.body.z, near: false }); }
+  if (!isNight(g)) for (const m of g.mobs) if (m.hp > 0 && !isPassive(m.kind)) { m.hp = 0; g.events.push({ kind: 'vanish', x: m.body.x, y: m.body.y, z: m.body.z, near: false }); }
   // Se van los muertos y los que se quedan muy lejos de todos
   g.mobs = g.mobs.filter((m) => m.hp > 0 && g.players.some((p) => Math.hypot(p.body.x - m.body.x, p.body.z - m.body.z) < 48));
   for (const a of g.arrows) {
@@ -864,6 +905,35 @@ export function step(g: Game, dt: number) {
   }
   g.arrows = g.arrows.filter((a) => a.life > 0);
   stepDrops(g, dt);
+}
+
+// ---------- Comercio con los aldeanos ----------
+
+/** Un trato: lo que das y lo que te llevas (objeto, cantidad). */
+export interface Trade { give: [number, number]; get: [number, number] }
+/** Lo que compra y vende cada oficio (granjero, herrero, bibliotecaria, albañil). La moneda es la esmeralda. */
+export const TRADES: Trade[][] = [
+  [{ give: [I.CerdoCrudo, 6], get: [I.Esmeralda, 1] }, { give: [B.Calabaza, 4], get: [I.Esmeralda, 1] }, { give: [I.Esmeralda, 1], get: [I.Manzana, 6] },
+   { give: [I.Esmeralda, 2], get: [I.SopaSetas, 1] }, { give: [I.Esmeralda, 6], get: [I.ManzanaDorada, 1] }],
+  [{ give: [I.Carbon, 12], get: [I.Esmeralda, 1] }, { give: [I.LingoteHierro, 4], get: [I.Esmeralda, 1] }, { give: [I.Esmeralda, 3], get: [toolId('pico', 'hierro'), 1] },
+   { give: [I.Esmeralda, 5], get: [armorId('peto', 'hierro'), 1] }, { give: [I.Esmeralda, 12], get: [toolId('espada', 'diamante'), 1] }],
+  [{ give: [I.Papel, 20], get: [I.Esmeralda, 1] }, { give: [I.Esmeralda, 1], get: [I.Libro, 2] }, { give: [I.Esmeralda, 3], get: [B.Libreria, 1] },
+   { give: [I.Esmeralda, 2], get: [B.Farol, 2] }, { give: [I.Esmeralda, 4], get: [I.Lapislazuli, 12] }],
+  [{ give: [B.Arcilla, 10], get: [I.Esmeralda, 1] }, { give: [B.Piedra, 20], get: [I.Esmeralda, 1] }, { give: [I.Esmeralda, 1], get: [B.Ladrillos, 8] },
+   { give: [I.Esmeralda, 1], get: [B.LadrillosPiedra, 16] }, { give: [I.Esmeralda, 2], get: [B.TerracotaColor + 14, 12] }],
+];
+/** Cambiar con un aldeano: hace falta estar cerca y llevar lo que pide. */
+export function trade(g: Game, pid: string, mobId: number, i: number): boolean {
+  const p = getPlayer(g, pid), m = g.mobs.find((q) => q.id === mobId && q.kind === 'aldeano' && q.hp > 0);
+  if (!p || !p.alive || !m) return false;
+  if (Math.hypot(m.body.x - p.body.x, m.body.y - p.body.y, m.body.z - p.body.z) > REACH + 1) return false;
+  const t = TRADES[villagerProf(m.id)][i];
+  if (!t || count(p.inv, t.give[0]) < t.give[1]) return false;
+  removeItem(p.inv, t.give[0], t.give[1]);
+  const left = addItem(p.inv, t.get[0], t.get[1]);
+  if (left > 0) dropAt(g, t.get[0], left, p.body.x, p.body.y + 1, p.body.z); // si no cabe, al suelo
+  g.events.push({ kind: 'trade', pid, item: t.get[0], n: t.get[1] });
+  return true;
 }
 
 // ---------- Verity: órdenes que entiende el juego ----------
@@ -905,7 +975,11 @@ function boxAt(g: Game, x: number, y: number, z: number): Box | null {
   if (b !== B.Horno && b !== B.HornoEncendido && b !== B.Cofre) return null;
   const i = key(x, y, z);
   let box = g.boxes.get(i);
-  if (!box) g.boxes.set(i, (box = newBox(b === B.HornoEncendido ? B.Horno : b)));
+  if (!box) {
+    g.boxes.set(i, (box = newBox(b === B.HornoEncendido ? B.Horno : b)));
+    // Cofre de una estructura (no lo ha puesto nadie): trae su botín la primera vez
+    if (b === B.Cofre) chestLoot(g.seed, x, y, z, g.world.get(x, y - 1, z), y < g.world.top(x, z) - 6).forEach((s, k) => { if (k < CHEST_SLOTS) box!.slots[k] = s; });
+  }
   return box;
 }
 export const getBox = boxAt;

@@ -281,3 +281,16 @@ body.terror .verity-log li.v { background: rgba(120, 10, 14, 0.25); border-color
 @media (max-width: 760px) { .box-body { grid-template-columns: 1fr; } }
 .slot.dim img { opacity: 0.35; }
 #hearts[hidden] { display: none !important; }
+
+/* Comercio con los aldeanos */
+.trade-list { display: grid; gap: 8px; }
+.trade { display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 10px; align-items: center; background: rgba(0, 0, 0, 0.22); border: 1px solid var(--line); padding: 8px 10px; }
+.trade .it { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.trade .it img { width: 32px; height: 32px; image-rendering: pixelated; flex: none; }
+.trade .it span { font-size: 0.85rem; line-height: 1.2; }
+.trade .arrow { color: var(--gold, #ffc83d); display: inline-flex; }
+.trade.off { opacity: 0.55; }
+.trade .it .miss { color: #ff8a7a; }
+@media (max-width: 520px) { .trade { grid-template-columns: 1fr auto 1fr; } .trade .btn { grid-column: 1 / -1; } }
+#box.trading .inv-body { grid-template-columns: 1fr; }
+#box.trading .inv-panel { max-width: 640px; }
