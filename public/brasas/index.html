@@ -176,6 +176,21 @@
   #btnSalirServ { width: 100%; margin-top: 10px; }
   .servEstado { font-size: 12px; color: rgba(255,255,255,0.7); margin: 0 0 10px; line-height: 1.45; }
   .campo { display: flex; align-items: center; gap: 8px; font-size: 12px; color: rgba(255,255,255,0.75); margin-bottom: 10px; }
+  .apodoPortada { display: flex; flex-direction: column; gap: 4px; width: min(100%, 420px); margin: 6px auto 0; font-size: 14px; color: #ffb36b; font-weight: 700; text-align: left; }
+  .apodoPortada small { color: rgba(255,255,255,0.7); font-weight: 400; }
+  .apodoPortada input { font: inherit; font-weight: 600; font-size: 16px; color: #fff; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.3); background: rgba(0,0,0,0.45); }
+  .apodoAviso { margin: 2px auto 8px; width: min(100%, 420px); font-size: 12px; color: rgba(255,255,255,0.7); text-align: left; }
+  /* Pantallas bajas (móvil en horizontal): el apodo en una línea, para que Jugar quepa siempre */
+  @media (max-height: 520px) {
+    .menuBottom { gap: 6px; padding-bottom: 10px; }
+    #pjDesc { min-height: 0; }
+    .apodoPortada { flex-direction: row; align-items: center; gap: 8px; margin: 0 auto; }
+    .apodoPortada small, .apodoAviso { display: none; }
+    .apodoPortada input { flex: 1; min-width: 0; padding: 6px 10px; }
+    .menuBottom .btn { padding-top: 8px; padding-bottom: 8px; }
+    #pjNombre { font-size: 16px; }
+    .menuTop .logo { font-size: 44px; }
+  }
   #servidores mark { background: #ffc83d; color: #1b1d12; padding: 0 2px; }
   #servidores input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.25);
                       background: rgba(255,255,255,0.07); color: #fff; font: inherit; font-size: 13px; }
@@ -217,6 +232,9 @@
   <div class="menuBottom">
     <div id="pjNombre"></div>
     <div id="pjDesc"></div>
+    <label class="apodoPortada" for="apodo">Tu apodo <small>(así te encuentran tus amigos)</small>
+      <input id="apodo" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Por ejemplo: Dragón 7"></label>
+    <p class="apodoAviso">Usa un apodo inventado, nunca tu nombre real.</p>
     <button class="btn" id="btnJugar">Jugar</button>
     <button class="btn sec" id="btnPersonajes">Personajes</button>
     <a class="btn sec" id="btnOtrosJuegos" href="../juegos.html" hidden style="text-align:center;text-decoration:none;box-sizing:border-box">Más juegos</a>
@@ -282,8 +300,7 @@
 <div id="servidores" hidden>
   <div class="tHead"><b>Servidores</b><button id="btnServCerrar">Cerrar</button></div>
   <p class="servEstado" id="servEstado">Conectando…</p>
-  <label class="campo" for="apodo">Tu apodo <input id="apodo" maxlength="16" autocomplete="off" spellcheck="false"></label>
-  <p class="servEstado">Usa un apodo inventado, nunca tu nombre real: lo verán todos en la lista.</p>
+  <p class="servEstado">Juegas como <b id="servYo"></b>. Tu apodo se cambia en la portada.</p>
   <label class="campo" for="buscaAmigo">Buscar amigo <input id="buscaAmigo" type="search" autocomplete="off" spellcheck="false" placeholder="Escribe su apodo"></label>
   <div id="servLista"></div>
   <button id="btnSalirServ" hidden>Salir del servidor</button>
@@ -2626,6 +2643,7 @@ function pintarServidores() {
   $('servEstado').textContent = enLinea
     ? (MP.servidor ? 'Estás en ' + nombreServidor(MP.servidor) + '. Tu amigo lo ve en su lista, en cualquier aparato, y toca Unirme. Si te sales, al volver a este servidor recuperas tus cosas.' : 'Elige un servidor. Si tu amigo ya está en uno, aparece su nombre: toca Unirme en ese mismo.')
     : MP.estadoTxt;
+  $('servYo').textContent = apodo;
   const lista = $('servLista');
   lista.innerHTML = '';
   const todos = listaServidores();

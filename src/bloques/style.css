@@ -307,3 +307,13 @@ body.terror .verity-log li.v { background: rgba(120, 10, 14, 0.25); border-color
 .sv-people mark { background: var(--gold, #ffc83d); color: #1b1d12; padding: 0 2px; }
 #lobbyRetry { align-self: center; display: inline-flex; gap: 8px; align-items: center; }
 #lobbyRetry[hidden] { display: none; }
+
+/* Apodo en la portada */
+.nick-box { display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left; }
+.nick-box label { font-family: var(--display); text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.85rem; color: var(--gold, #ffc83d); }
+.nick-box label small { font-family: var(--body, Inter, sans-serif); text-transform: none; letter-spacing: 0; color: var(--muted); font-size: 0.78rem; }
+.nick-box input { font: inherit; font-weight: 600; color: var(--text); background: rgba(0, 0, 0, 0.45); border: 1px solid var(--line-strong); padding: 10px 12px; }
+.nick-box .help { color: var(--muted); font-size: 0.78rem; }
+.nick-box .help.error { color: #ff8a8d; }
+.lobby-me { margin: 0; color: var(--muted); font-size: 0.9rem; }
+.lobby-me strong { color: var(--text); }

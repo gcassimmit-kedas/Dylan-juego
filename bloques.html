@@ -233,6 +233,11 @@
       <p class="invited" id="invited" hidden><span data-icon="users"></span> Te han invitado a un mundo</p>
     </div>
     <div class="menu">
+      <div class="nick-box">
+        <label for="nick">Tu apodo <small>(así te encuentran tus amigos)</small></label>
+        <input id="nick" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Por ejemplo: Dragón 7" />
+        <small id="nickHelp" class="help">Usa un apodo inventado, nunca tu nombre real: lo verán todos en la lista.</small>
+      </div>
       <button id="play" class="primary big"><span data-icon="play"></span> Jugar</button>
       <button id="multiBtn" class="ghost"><span data-icon="users"></span> Mundos de otros</button>
       <button id="menuSettings" class="ghost"><span data-icon="settings"></span> Ajustes</button>
@@ -255,9 +260,7 @@
       </div>
       <div class="lobby-body">
         <div class="lobby-tools">
-          <label class="field" for="nick"><span>Tu apodo</span>
-            <input id="nick" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Por ejemplo: Dragón 7" /></label>
-          <small id="nickHelp" class="help">Usa un apodo inventado, nunca tu nombre real: lo verán todos en la lista.</small>
+          <p class="lobby-me">Juegas como <strong id="lobbyNick"></strong>. Tu apodo se cambia en la portada.</p>
           <label class="field search" for="friendSearch"><span data-icon="search"></span>
             <input id="friendSearch" type="search" autocomplete="off" spellcheck="false" placeholder="Busca a tu amigo por su apodo" aria-label="Buscar a un amigo por su apodo" /></label>
         </div>

@@ -1197,6 +1197,7 @@ function renderNickHelp() {
   nickHelp.classList.toggle('error', !!c && !c.ok);
 }
 nickEl.addEventListener('input', () => { writeStr('bloques.apodo', nickEl.value.trim()); renderNickHelp(); });
+renderNickHelp();
 const searchEl = $<HTMLInputElement>('friendSearch');
 const fold = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 let lastRooms: WorldInfo[] | null = null;
@@ -1255,6 +1256,7 @@ async function openLobby(message = '') {
   unlock();
   lobbyEl.hidden = false;
   renderNickHelp();
+  $('lobbyNick').textContent = myNick() ?? 'un nombre automático';
   setLobbyStatus(message || 'Conectando', !!message);
   if (await connectQuick()) {
     if (!message) setLobbyStatus('');
