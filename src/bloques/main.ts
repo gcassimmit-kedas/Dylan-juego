@@ -580,10 +580,10 @@ const CAT_NAME: Record<RecipeCat | 'todo' | 'creativo', string> = {
 };
 let bookTab: RecipeCat | 'todo' | 'creativo' = 'todo';
 // Inventario creativo: categorías y buscador
-type CreCat = 'construccion' | 'naturaleza' | 'equipo' | 'objetos' | 'huevos';
-const CRE_CATS: CreCat[] = ['construccion', 'naturaleza', 'equipo', 'objetos', 'huevos'];
-const CRE_NAME: Record<CreCat, string> = { construccion: 'Construcción', naturaleza: 'Naturaleza', equipo: 'Equipo', objetos: 'Objetos', huevos: 'Huevos' };
-const CRE_ICON: Record<CreCat, IconName> = { construccion: 'brickWall', naturaleza: 'tentTree', equipo: 'pickaxe', objetos: 'backpack', huevos: 'sparkles' };
+type CreCat = 'todo' | 'construccion' | 'naturaleza' | 'equipo' | 'objetos' | 'huevos';
+const CRE_CATS: CreCat[] = ['todo', 'construccion', 'naturaleza', 'equipo', 'objetos', 'huevos'];
+const CRE_NAME: Record<CreCat, string> = { todo: 'Todo', construccion: 'Construcción', naturaleza: 'Naturaleza', equipo: 'Equipo', objetos: 'Objetos', huevos: 'Huevos' };
+const CRE_ICON: Record<CreCat, IconName> = { todo: 'grid', construccion: 'brickWall', naturaleza: 'tentTree', equipo: 'pickaxe', objetos: 'backpack', huevos: 'sparkles' };
 const NATURE = new Set<number>([B.Hierba, B.Tierra, B.Piedra, B.Tronco, B.Hojas, B.Arena, B.Grava, B.Carbon, B.Hierro, B.Oro, B.Diamante, B.Esmeralda,
   B.Nieve, B.PiedraNevada, B.Arcilla, B.Rosa, B.DienteLeon, B.Aciano, B.HierbaAlta, B.SetaRoja, B.SetaMarron, B.Cana, B.Calabaza,
   B.Obsidiana, B.Hielo, B.Lapislazuli, B.Telarana]);
@@ -595,7 +595,7 @@ function creCatOf(id: number): CreCat {
   if (d.block !== undefined) return NATURE.has(d.block) ? 'naturaleza' : 'construccion';
   return 'objetos';
 }
-let creCat: CreCat = 'construccion', creQuery = '';
+let creCat: CreCat = 'todo', creQuery = '';
 const ARMOR_LABEL = ['Casco', 'Peto', 'Perneras', 'Botas'];
 /** Materiales que faltan para una receta (contando lo que ya está en la cuadrícula). */
 function missingFor(r: Recipe): boolean {
@@ -725,7 +725,7 @@ function renderInventory() {
     }
     const q = creQuery.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const cg = document.createElement('div'); cg.className = 'creative-grid';
-    const shown = [...ITEMS.values()].filter((d) => (q ? d.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q) : creCatOf(d.id) === creCat));
+    const shown = [...ITEMS.values()].filter((d) => (q ? d.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q) : creCat === 'todo' || creCatOf(d.id) === creCat));
     for (const def of shown) cg.appendChild(slotEl({ id: def.id, n: 1 }, `Coger ${def.name}`, () => act((g) => creativeGive(g, myId, def.id), { t: 'mgive', id: def.id })));
     if (!shown.length) { const e = document.createElement('p'); e.className = 'help'; e.textContent = 'No hay ningún objeto con ese nombre.'; list.appendChild(e); }
     list.appendChild(cg);
