@@ -281,6 +281,7 @@ const inMenu = () => !$('inventory').hidden || !$('death').hidden || !$('verity'
 
 addEventListener('keydown', (e) => {
   if (!playing) return;
+  if ((e.target as HTMLElement | null)?.tagName === 'INPUT' && e.code !== 'Escape') return; // escribiendo en el buscador
   if (!$('verity').hidden) { if (e.code === 'Escape') closeVerity(); return; } // se está escribiendo a Verity
   if (e.code === 'Escape' || e.code === 'KeyP') {
     if (!$('inventory').hidden) { closeInventory(); return; }
@@ -504,7 +505,9 @@ for (let i = 0; i < MAX_HP / 2; i++) {
   heartsEl.appendChild(h);
 }
 function slotHtml(s: Slot, key?: number) {
-  return (key !== undefined && !isTouch ? `<span class="k">${key}</span>` : '') + (s ? `<img src="${itemIcon(s.id, atlas)}" alt="" />${s.n > 1 ? `<span class="n">${s.n}</span>` : ''}` : '');
+  // En creativo no se muestran cantidades: todo es ilimitado
+  const n = s && s.n > 1 && !hasMod('creativo') ? `<span class="n">${s.n}</span>` : '';
+  return (key !== undefined && !isTouch ? `<span class="k">${key}</span>` : '') + (s ? `<img src="${itemIcon(s.id, atlas)}" alt="" />${n}` : '');
 }
 let hudKey = '';
 function hud() {
@@ -576,6 +579,22 @@ const CAT_NAME: Record<RecipeCat | 'todo' | 'creativo', string> = {
   todo: 'Todo', basico: 'Básico', herramientas: 'Herramientas', armaduras: 'Armaduras', combate: 'Combate', bloques: 'Bloques', colores: 'Colores', creativo: 'Creativo',
 };
 let bookTab: RecipeCat | 'todo' | 'creativo' = 'todo';
+// Inventario creativo: categorías y buscador
+type CreCat = 'construccion' | 'naturaleza' | 'equipo' | 'objetos' | 'huevos';
+const CRE_CATS: CreCat[] = ['construccion', 'naturaleza', 'equipo', 'objetos', 'huevos'];
+const CRE_NAME: Record<CreCat, string> = { construccion: 'Construcción', naturaleza: 'Naturaleza', equipo: 'Equipo', objetos: 'Objetos', huevos: 'Huevos' };
+const CRE_ICON: Record<CreCat, IconName> = { construccion: 'brickWall', naturaleza: 'tentTree', equipo: 'pickaxe', objetos: 'backpack', huevos: 'sparkles' };
+const NATURE = new Set<number>([B.Hierba, B.Tierra, B.Piedra, B.Tronco, B.Hojas, B.Arena, B.Grava, B.Carbon, B.Hierro, B.Oro, B.Diamante, B.Esmeralda,
+  B.Nieve, B.PiedraNevada, B.Arcilla, B.Rosa, B.DienteLeon, B.Aciano, B.HierbaAlta]);
+function creCatOf(id: number): CreCat {
+  const d = ITEMS.get(id);
+  if (!d) return 'objetos';
+  if (d.egg) return 'huevos';
+  if (d.tool || d.armor || id === I.Arco || id === I.Flecha) return 'equipo';
+  if (d.block !== undefined) return NATURE.has(d.block) ? 'naturaleza' : 'construccion';
+  return 'objetos';
+}
+let creCat: CreCat = 'construccion', creQuery = '';
 const ARMOR_LABEL = ['Casco', 'Peto', 'Perneras', 'Botas'];
 /** Materiales que faltan para una receta (contando lo que ya está en la cuadrícula). */
 function missingFor(r: Recipe): boolean {
@@ -691,12 +710,23 @@ function renderInventory() {
   const list = $('recipes');
   list.innerHTML = '';
   list.classList.toggle('grid', bookTab === 'creativo');
+  $('creHead').hidden = bookTab !== 'creativo';
   if (bookTab === 'creativo') {
-    $('stations').textContent = 'Toca un objeto para coger un montón. Aquí están también los huevos de generación.';
-    const cg = document.createElement('div'); cg.className = 'creative-grid';
-    for (const def of ITEMS.values()) {
-      cg.appendChild(slotEl({ id: def.id, n: 1 }, `Coger ${def.name}`, () => act((g) => creativeGive(g, myId, def.id), { t: 'mgive', id: def.id })));
+    $('stations').textContent = 'Toca un objeto y va a tu barra rápida. Es ilimitado: en creativo nada se gasta.';
+    const tabsC = $('creTabs');
+    tabsC.innerHTML = '';
+    for (const c of CRE_CATS) {
+      const b = document.createElement('button');
+      b.innerHTML = `${icon(CRE_ICON[c])}<span>${CRE_NAME[c]}</span>`;
+      b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(c === creCat && !creQuery));
+      b.addEventListener('click', () => { creCat = c; creQuery = ''; $<HTMLInputElement>('creSearch').value = ''; renderInventory(); });
+      tabsC.appendChild(b);
     }
+    const q = creQuery.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const cg = document.createElement('div'); cg.className = 'creative-grid';
+    const shown = [...ITEMS.values()].filter((d) => (q ? d.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q) : creCatOf(d.id) === creCat));
+    for (const def of shown) cg.appendChild(slotEl({ id: def.id, n: 1 }, `Coger ${def.name}`, () => act((g) => creativeGive(g, myId, def.id), { t: 'mgive', id: def.id })));
+    if (!shown.length) { const e = document.createElement('p'); e.className = 'help'; e.textContent = 'No hay ningún objeto con ese nombre.'; list.appendChild(e); }
     list.appendChild(cg);
     return;
   }
@@ -722,6 +752,7 @@ function renderInventory() {
 }
 $('craftOut').addEventListener('click', () => { if (gridOutput()) act((g) => gridCraft(g, myId), { t: 'mgrid', op: 'craft' }); });
 $('craftAll').addEventListener('click', () => { if (gridOutput()) act((g) => gridCraft(g, myId, true), { t: 'mgrid', op: 'craft', all: true }); });
+$('creSearch').addEventListener('input', () => { creQuery = $<HTMLInputElement>('creSearch').value; renderInventory(); });
 $('dropBtn').addEventListener('click', () => { if (picked === null) return; const i = picked; picked = null; dropSlot(i, true); });
 $('trashBtn').addEventListener('click', () => { if (picked === null) return; const i = picked; picked = null; act((g) => creativeTrash(g, myId, i), { t: 'mtrash', i }); });
 function toggleInventory() { if ($('inventory').hidden) openInventory(); else closeInventory(); }
@@ -731,6 +762,7 @@ function openInventory(table = false) {
   atTable = table;
   // En la mesa, la cuadrícula grande de 3 x 3; en el inventario, la de 2 x 2
   const size = table ? 3 : 2;
+  if (hasMod('creativo') && !table) bookTab = 'creativo'; // en creativo se abre con todos los objetos
   if (me.gridSize !== size) act((g) => setGridSize(g, myId, size), { t: 'mgrid', op: 'size', size });
   $('invKicker').textContent = table ? 'Usando' : 'Mochila';
   $('invTitle').textContent = table ? 'Mesa de crafteo' : 'Inventario';

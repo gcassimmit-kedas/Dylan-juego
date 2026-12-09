@@ -322,10 +322,19 @@ export function armorTake(g: Game, pid: string, piece: number): boolean {
 // ---------- Modo creativo ----------
 
 /** Coger un montón de cualquier objeto (solo en modo creativo). */
+/**
+ * Coger un objeto en el modo creativo: va a la barra rápida, listo para usar (si ya está ahí, se elige esa casilla;
+ * si no, la primera vacía; y si no hay, sustituye a la que llevas en la mano). En creativo nada se gasta: es ilimitado.
+ */
 export function creativeGive(g: Game, pid: string, id: number): boolean {
   const p = getPlayer(g, pid), def = ITEMS.get(id);
   if (!p || !isCreative(g) || !def) return false;
-  return addItem(p.inv, id, def.stack) < def.stack;
+  let i = p.inv.slice(0, HOTBAR).findIndex((s) => s?.id === id);
+  if (i < 0) i = p.inv.slice(0, HOTBAR).findIndex((s) => !s);
+  if (i < 0) i = p.sel;
+  p.inv[i] = { id, n: def.stack };
+  p.sel = i; p.mine = null;
+  return true;
 }
 /** Tirar lo que hay en una casilla del inventario (solo en modo creativo). */
 export function creativeTrash(g: Game, pid: string, slot: number): boolean {
@@ -409,7 +418,7 @@ function eat(g: Game, p: Player, item: number): boolean {
   const v = FOOD[item]!;
   if (g.mods.has('supervivencia')) { if (p.food >= MAX_FOOD) return false; p.food = Math.min(MAX_FOOD, p.food + v); }
   else { if (p.hp >= MAX_HP) return false; p.hp = Math.min(MAX_HP, p.hp + Math.ceil(v / 2)); }
-  removeItem(p.inv, item, 1);
+  if (!isCreative(g)) removeItem(p.inv, item, 1);
   g.events.push({ kind: 'eat', pid: p.id, item });
   return true;
 }

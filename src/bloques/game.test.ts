@@ -570,3 +570,18 @@ test('soltar: quien lo tiró lo vuelve a coger pasado un momento', () => {
   assert.equal(countInv(p.inv, I.Diamante), 1);
   assert.equal(dropItem(g, 'p1', false, 5), false, 'una casilla vacía no suelta nada');
 });
+
+test('creativo: coger un objeto lo pone en la barra rápida y lo elige; si ya está, solo lo elige', () => {
+  const { g, p } = flatGame();
+  g.mods.add('creativo');
+  addItem(p.inv, B.Tierra, 1); // casilla 0 ocupada
+  assert.ok(creativeGive(g, 'p1', B.Ladrillos));
+  assert.equal(p.inv[1]?.id, B.Ladrillos); assert.equal(p.sel, 1);
+  p.sel = 0;
+  assert.ok(creativeGive(g, 'p1', B.Ladrillos));
+  assert.equal(p.sel, 1); assert.equal(countInv(p.inv, B.Ladrillos), 64, 'no se duplica');
+  for (let i = 2; i < 9; i++) p.inv[i] = { id: B.Piedra, n: 1 };
+  p.sel = 4;
+  assert.ok(creativeGive(g, 'p1', I.Diamante));
+  assert.equal(p.inv[4]?.id, I.Diamante, 'con la barra llena, sustituye la de la mano');
+});
