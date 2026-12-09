@@ -18,6 +18,8 @@ export const B = {
   /** Del 100 al 199 son objetos (no bloques); los bloques siguen en el 200. */
   PiedraLuminosa: 200, Hielo: 201, AdoquinMusgoso: 202, Lapislazuli: 203, BloqueLapislazuli: 204, Telarana: 205, Generador: 206,
   TNT: 207, TNTEncendida: 208, Barrera: 209, PizarraProfunda: 210,
+  /** Puerta: 211 + (mitad de arriba ? 4 : 0) + (abierta ? 2 : 0) + (de lado ? 1 : 0). */
+  Puerta: 211, MineralVolcanita: 219, BloqueVolcanita: 220,
 } as const;
 /** Los 16 colores de lanas, tintes, terracota y vidrio (el índice se suma al primer bloque de cada familia). */
 export const COLORES: { name: string; rgb: [number, number, number] }[] = [
@@ -37,7 +39,7 @@ export type Tex =
   | 'metal' | 'gold' | 'blockDiamond' | 'blockEmerald' | 'blockCoal' | 'clay' | 'terracotta' | 'flowerRed' | 'flowerYellow' | 'flowerBlue'
   | 'smoothStone' | 'crackedBricks' | 'carvedBricks' | 'boneSide' | 'boneTop' | 'tallGrass'
   | 'mushRed' | 'mushBrown' | 'cane' | 'bookshelf' | 'pumpkinTop' | 'pumpkinSide' | 'pumpkinFace' | 'obsidian'
-  | 'glowstone' | 'ice' | 'mossy' | 'oreLapis' | 'blockLapis' | 'cobweb' | 'spawner' | 'tntSide' | 'tntTop' | 'tntBottom' | 'tntLit' | 'barrier' | 'deepslate' | 'deepslateTop'
+  | 'glowstone' | 'ice' | 'mossy' | 'oreLapis' | 'blockLapis' | 'cobweb' | 'spawner' | 'tntSide' | 'tntTop' | 'tntBottom' | 'tntLit' | 'barrier' | 'deepslate' | 'deepslateTop' | 'doorLower' | 'doorUpper' | 'oreVolcanite' | 'blockVolcanite'
   | `wool${number}` | `terra${number}` | `glassC${number}`;
 /** Herramienta que va mejor para cada bloque. */
 export type ToolKind = 'pico' | 'hacha' | 'pala' | 'espada' | null;
@@ -136,7 +138,21 @@ BLOCKS.push(
   // Barrera: invisible e irrompible fuera del creativo (para cerrar zonas de un mapa)
   D('Barrera', Infinity, null, 'barrier', { see: true, drop: null }),
   D('Pizarra profunda', 3, 'pico', ['deepslateTop', 'deepslate', 'deepslateTop'], { needs: 1 }),
+  // Puerta de madera: 8 variantes (mitad, abierta o cerrada, orientación). Cerrada es sólida; abierta se cruza.
+  ...Array.from({ length: 8 }, (_, k) => D('Puerta de madera', 1.5, 'hacha', k & 4 ? 'doorUpper' : 'doorLower', { see: true, solid: !(k & 2), drop: 309 })),
+  D('Mineral de volcanita', 30, 'pico', 'oreVolcanite', { needs: 4 }),
+  D('Bloque de volcanita', 50, 'pico', 'blockVolcanite', { needs: 4 }),
 );
+/** Puertas: qué variante es cada bloque. */
+export const isDoor = (b: number) => b >= B.Puerta && b < B.Puerta + 8;
+export const doorId = (upper: boolean, open: boolean, side: boolean) => B.Puerta + (upper ? 4 : 0) + (open ? 2 : 0) + (side ? 1 : 0);
+export const doorInfo = (b: number) => { const k = b - B.Puerta; return { upper: !!(k & 4), open: !!(k & 2), side: !!(k & 1) }; };
+/** Caja (de 0 a 1) que ocupa la hoja de la puerta dentro de su casilla: fina a lo largo de un eje. */
+export function doorBox(b: number): [number, number, number, number, number, number] {
+  const { open, side } = doorInfo(b), T = 3 / 16;
+  // Cerrada: lámina en el eje que toca; al abrirse gira sobre la bisagra y pasa al otro
+  return (side !== open) ? [0, 0, 0, T, 1, 1] : [0, 0, 0, 1, 1, T];
+}
 /** Bloques que no se dibujan (la barrera solo se ve con una barrera en la mano, en el modo creativo). */
 export const INVISIBLE = new Set<number>([B.Barrera]);
 /** Bloques que se usan (se abren) en vez de colocar algo encima. */
@@ -277,7 +293,7 @@ export function generateChunk(seed: number, cx: number, cz: number): Uint8Array 
   }
   // Minerales en vetas, por profundidad: carbón arriba, hierro y oro más abajo, diamante y esmeralda en lo más hondo.
   const ORES: [number, number, number, number][] = [ // bloque, altura máxima, probabilidad de veta, tamaño
-    [B.Carbon, 100, 0.0045, 7], [B.Hierro, 64, 0.0035, 5], [B.Oro, 32, 0.0016, 4], [B.Diamante, 16, 0.0012, 4], [B.Esmeralda, 22, 0.0006, 2], [B.Lapislazuli, 30, 0.0011, 4], [B.Obsidiana, 9, 0.0007, 5], [B.Grava, 70, 0.0015, 9],
+    [B.Carbon, 100, 0.0045, 7], [B.Hierro, 64, 0.0035, 5], [B.Oro, 32, 0.0016, 4], [B.Diamante, 16, 0.0012, 4], [B.Esmeralda, 22, 0.0006, 2], [B.Lapislazuli, 30, 0.0011, 4], [B.Obsidiana, 9, 0.0007, 5], [B.MineralVolcanita, 12, 0.0004, 2], [B.Grava, 70, 0.0015, 9],
   ];
   for (let lx = 0; lx < CHUNK; lx++) for (let lz = 0; lz < CHUNK; lz++) for (let y = 3; y < H; y++) {
     const host = c[idx(lx, y, lz)];

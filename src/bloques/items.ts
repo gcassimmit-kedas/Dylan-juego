@@ -1,6 +1,6 @@
 // Objetos de Bloques: bloques que se llevan en el inventario, materiales y herramientas; recetas de crafteo
 // (a mano, en la mesa de crafteo o en el horno) e inventario. Lógica pura y testeable.
-import { B, BLOCKS, COLORES } from './voxel.ts';
+import { B, BLOCKS, COLORES, isDoor } from './voxel.ts';
 
 export const I = {
   Palo: 100, Carbon: 101, LingoteHierro: 102, LingoteOro: 103, Diamante: 104,
@@ -12,6 +12,7 @@ export const I = {
   /** Huevos de generación (solo en modo creativo; no se fabrican): 170-176. */
   Huevo: 170,
   Cuenco: 300, SopaSetas: 301, ManzanaDorada: 302, Papel: 303, Libro: 304, Tijeras: 305, Lapislazuli: 306, Polvora: 307, Mechero: 308,
+  Puerta: 309, FragmentoVolcanita: 310, LingoteVolcanita: 311,
 } as const;
 /** Comida: cuánto quita el hambre (en medios muslos, de 20). */
 export const FOOD: Partial<Record<number, number>> = {
@@ -22,18 +23,19 @@ export type ToolType = 'pico' | 'hacha' | 'pala' | 'espada';
 export const TOOL_TYPES: ToolType[] = ['pico', 'hacha', 'pala', 'espada'];
 export const TIERS = ['madera', 'piedra', 'hierro', 'diamante'] as const;
 export type Tier = (typeof TIERS)[number];
-export type ToolMat = Tier | 'oro';
+export type ToolMat = Tier | 'oro' | 'volcanita';
 /** Id de una herramienta: 110 + tipo x 4 + material (0 madera ... 3 diamante); las de oro, 141 + tipo. */
-export const toolId = (type: ToolType, tier: ToolMat) => (tier === 'oro' ? 141 : 110 + TIERS.indexOf(tier)) + TOOL_TYPES.indexOf(type) * (tier === 'oro' ? 1 : 4);
+export const toolId = (type: ToolType, tier: ToolMat) => tier === 'volcanita' ? 312 + TOOL_TYPES.indexOf(type)
+  : (tier === 'oro' ? 141 : 110 + TIERS.indexOf(tier)) + TOOL_TYPES.indexOf(type) * (tier === 'oro' ? 1 : 4);
 
-/** Armaduras: casco, peto, perneras y botas de cuero, hierro, oro y diamante. Id = 180 + material x 4 + pieza. */
+/** Armaduras: casco, peto, perneras y botas de cuero, hierro, oro, diamante y volcanita. Id = 180 + material x 4 + pieza. */
 export const ARMOR_PIECES = ['casco', 'peto', 'perneras', 'botas'] as const;
 export type ArmorPiece = (typeof ARMOR_PIECES)[number];
-export const ARMOR_MATS = ['cuero', 'hierro', 'oro', 'diamante'] as const;
+export const ARMOR_MATS = ['cuero', 'hierro', 'oro', 'diamante', 'volcanita'] as const;
 export type ArmorMat = (typeof ARMOR_MATS)[number];
 export const armorId = (piece: ArmorPiece, mat: ArmorMat) => 180 + ARMOR_MATS.indexOf(mat) * 4 + ARMOR_PIECES.indexOf(piece);
 /** Puntos de defensa de cada pieza (de 20 en total): cada punto quita un 4 % del daño. */
-const ARMOR_POINTS: Record<ArmorMat, number[]> = { cuero: [1, 3, 2, 1], hierro: [2, 6, 5, 2], oro: [2, 5, 3, 1], diamante: [3, 8, 6, 3] };
+const ARMOR_POINTS: Record<ArmorMat, number[]> = { cuero: [1, 3, 2, 1], hierro: [2, 6, 5, 2], oro: [2, 5, 3, 1], diamante: [3, 8, 6, 3], volcanita: [3, 8, 7, 4] };
 
 /** Seres que salen de los huevos de generación (en este orden a partir de I.Huevo). */
 export const EGG_MOBS = ['cerdo', 'vaca', 'gallina', 'oveja', 'zombi', 'esqueleto', 'arana'] as const;
@@ -49,14 +51,14 @@ export interface ItemDef {
   /** Solo en el modo creativo (no se fabrica ni se encuentra). */
   creativeOnly?: boolean;
 }
-const TIER_NAME: Record<ToolMat, string> = { madera: 'de madera', piedra: 'de piedra', hierro: 'de hierro', diamante: 'de diamante', oro: 'de oro' };
+const TIER_NAME: Record<ToolMat, string> = { madera: 'de madera', piedra: 'de piedra', hierro: 'de hierro', diamante: 'de diamante', oro: 'de oro', volcanita: 'de volcanita' };
 const TYPE_NAME: Record<ToolType, string> = { pico: 'Pico', hacha: 'Hacha', pala: 'Pala', espada: 'Espada' };
 const ARMOR_NAME: Record<ArmorPiece, string> = { casco: 'Casco', peto: 'Peto', perneras: 'Perneras', botas: 'Botas' };
-const SPEED = [1, 2, 4, 6, 8]; // a mano, madera, piedra, hierro, diamante
+const SPEED = [1, 2, 4, 6, 8, 10]; // a mano, madera, piedra, hierro, diamante, volcanita
 
 export const ITEMS = new Map<number, ItemDef>();
 BLOCKS.forEach((b, id) => {
-  if (b.name && id !== B.Aire && id !== B.RocaBase && id !== B.HornoEncendido && id !== B.TNTEncendida)
+  if (b.name && id !== B.Aire && id !== B.RocaBase && id !== B.HornoEncendido && id !== B.TNTEncendida && !isDoor(id))
     ITEMS.set(id, { id, name: b.name, stack: 64, block: id, creativeOnly: id === B.Generador || id === B.Barrera || undefined });
 });
 for (const [id, name] of [[I.Palo, 'Palo'], [I.Carbon, 'Carbón'], [I.LingoteHierro, 'Lingote de hierro'], [I.LingoteOro, 'Lingote de oro'], [I.Diamante, 'Diamante'],
@@ -68,7 +70,8 @@ for (const [id, name] of [[I.Palo, 'Palo'], [I.Carbon, 'Carbón'], [I.LingoteHie
   ITEMS.set(id, { id, name, stack: 64 });
 ITEMS.set(I.Arco, { id: I.Arco, name: 'Arco', stack: 1 });
 for (const [id, name, stack] of [[I.Cuenco, 'Cuenco', 64], [I.SopaSetas, 'Sopa de setas', 1], [I.ManzanaDorada, 'Manzana dorada', 64], [I.Papel, 'Papel', 64],
-  [I.Libro, 'Libro', 64], [I.Tijeras, 'Tijeras', 1], [I.Lapislazuli, 'Lapislázuli', 64], [I.Polvora, 'Pólvora', 64], [I.Mechero, 'Mechero', 1]] as const)
+  [I.Libro, 'Libro', 64], [I.Tijeras, 'Tijeras', 1], [I.Lapislazuli, 'Lapislázuli', 64], [I.Polvora, 'Pólvora', 64], [I.Mechero, 'Mechero', 1],
+  [I.Puerta, 'Puerta de madera', 64], [I.FragmentoVolcanita, 'Fragmento de volcanita', 64], [I.LingoteVolcanita, 'Lingote de volcanita', 64]] as const)
   ITEMS.set(id, { id, name, stack });
 COLORES.forEach((c, i) => ITEMS.set(I.Tinte + i, { id: I.Tinte + i, name: i === 0 ? 'Harina de hueso' : `Tinte ${c.name}`, stack: 64 }));
 EGG_MOBS.forEach((m, i) => ITEMS.set(I.Huevo + i, { id: I.Huevo + i, name: `Huevo de ${EGG_NAME[i]}`, stack: 64, egg: m, creativeOnly: true }));
@@ -80,6 +83,9 @@ for (const type of TOOL_TYPES) {
   // Oro: rompe más rápido que nada, pero solo mina lo que un pico de madera
   const id = toolId(type, 'oro');
   ITEMS.set(id, { id, name: `${TYPE_NAME[type]} ${TIER_NAME.oro}`, stack: 1, tool: { type, tier: 1, speed: 10, mat: 'oro' } });
+  // Volcanita: lo mejor de todo (mina como el diamante, más rápido, y pega más)
+  const v = toolId(type, 'volcanita');
+  ITEMS.set(v, { id: v, name: `${TYPE_NAME[type]} ${TIER_NAME.volcanita}`, stack: 1, tool: { type, tier: 5, speed: SPEED[5], mat: 'volcanita' } });
 }
 for (const mat of ARMOR_MATS) ARMOR_PIECES.forEach((piece, k) => {
   const id = armorId(piece, mat), m = ARMOR_MATS.indexOf(mat);
@@ -87,10 +93,10 @@ for (const mat of ARMOR_MATS) ARMOR_PIECES.forEach((piece, k) => {
   ITEMS.set(id, { id, name, stack: 1, armor: { piece: k, mat: m, points: ARMOR_POINTS[mat][k] } });
 });
 export const itemName = (id: number) => ITEMS.get(id)?.name ?? 'Objeto';
-/** Daño que queda tras la armadura puesta (cada punto quita un 4 %, hasta el 80 %). */
+/** Daño que queda tras la armadura puesta (cada punto quita un 4 %, hasta el 88 % con volcanita entera). */
 export function armorReduce(dmg: number, armor: Slot[]): number {
   const pts = armor.reduce((a, s) => a + (s ? ITEMS.get(s.id)?.armor?.points ?? 0 : 0), 0);
-  return dmg * (1 - Math.min(20, pts) * 0.04);
+  return dmg * (1 - Math.min(22, pts) * 0.04);
 }
 
 // ---------- Minar y luchar ----------
@@ -153,9 +159,9 @@ function shapeless(id: string, out: number, n: number, cat: RecipeCat, items: nu
 }
 const P_ = I.Palo;
 const TOOL_SHAPE: Record<ToolType, string[]> = { pico: ['XXX', ' | ', ' | '], hacha: ['XX', 'X|', ' |'], pala: ['X', '|', '|'], espada: ['X', 'X', '|'] };
-const TOOL_MAT: Record<ToolMat, number> = { madera: B.Tablas, piedra: B.Adoquin, hierro: I.LingoteHierro, diamante: I.Diamante, oro: I.LingoteOro };
+const TOOL_MAT: Record<Exclude<ToolMat, 'volcanita'>, number> = { madera: B.Tablas, piedra: B.Adoquin, hierro: I.LingoteHierro, diamante: I.Diamante, oro: I.LingoteOro };
 const ARMOR_SHAPE: Record<ArmorPiece, string[]> = { casco: ['XXX', 'X X'], peto: ['X X', 'XXX', 'XXX'], perneras: ['XXX', 'X X', 'X X'], botas: ['X X', 'X X'] };
-const ARMOR_MAT: Record<ArmorMat, number> = { cuero: I.Cuero, hierro: I.LingoteHierro, oro: I.LingoteOro, diamante: I.Diamante };
+const ARMOR_MAT: Record<Exclude<ArmorMat, 'volcanita'>, number> = { cuero: I.Cuero, hierro: I.LingoteHierro, oro: I.LingoteOro, diamante: I.Diamante };
 const T = (i: number) => I.Tinte + i;
 /** Tintes de dos colores que se mezclan: resultado, color A, color B (índices de COLORES). */
 const MEZCLAS: [number, number, number][] = [
@@ -164,7 +170,7 @@ const MEZCLAS: [number, number, number][] = [
 const MATERIAL_BLOCKS: [number, number, string][] = [
   [B.BloqueHierro, I.LingoteHierro, 'hierro'], [B.BloqueOro, I.LingoteOro, 'oro'], [B.BloqueDiamante, I.Diamante, 'diamante'],
   [B.BloqueEsmeralda, I.Esmeralda, 'esmeralda'], [B.BloqueCarbon, I.Carbon, 'carbon'], [B.BloqueHueso, T(0), 'hueso'],
-  [B.BloqueLapislazuli, I.Lapislazuli, 'lapislazuli'],
+  [B.BloqueLapislazuli, I.Lapislazuli, 'lapislazuli'], [B.BloqueVolcanita, I.LingoteVolcanita, 'volcanita'],
 ];
 
 export const RECIPES: Recipe[] = [
@@ -177,17 +183,22 @@ export const RECIPES: Recipe[] = [
   shaped('cofre', B.Cofre, 1, 'basico', ['XXX', 'X X', 'XXX'], { X: B.Tablas }),
   shaped('farol', B.Farol, 1, 'basico', [' I ', 'ITI', ' I '], { I: I.LingoteHierro, T: B.Antorcha }),
   shaped('cuencos', I.Cuenco, 4, 'basico', ['X X', ' X '], { X: B.Tablas }),
+  shaped('puertas', I.Puerta, 3, 'basico', ['XX', 'XX', 'XX'], { X: B.Tablas }),
   shapeless('sopa-setas', I.SopaSetas, 1, 'basico', [B.SetaRoja, B.SetaMarron, I.Cuenco]),
   shaped('manzana-dorada', I.ManzanaDorada, 1, 'basico', ['OOO', 'OMO', 'OOO'], { O: I.LingoteOro, M: I.Manzana }),
   shaped('papel', I.Papel, 3, 'basico', ['CCC'], { C: B.Cana }),
   shapeless('libro', I.Libro, 1, 'basico', [I.Papel, I.Papel, I.Papel, I.Cuero]),
   shaped('tijeras', I.Tijeras, 1, 'herramientas', [' X', 'X '], { X: I.LingoteHierro }),
   // Herramientas (madera, piedra, hierro, diamante y oro)
-  ...([...TIERS, 'oro'] as ToolMat[]).flatMap((tier) => TOOL_TYPES.map((type) =>
+  ...([...TIERS, 'oro'] as const).flatMap((tier) => TOOL_TYPES.map((type) =>
     shaped(`${type}-${tier}`, toolId(type, tier), 1, 'herramientas', TOOL_SHAPE[type], { X: TOOL_MAT[tier], '|': P_ }))),
   // Armaduras
-  ...ARMOR_MATS.flatMap((mat) => ARMOR_PIECES.map((piece) =>
+  ...(['cuero', 'hierro', 'oro', 'diamante'] as const).flatMap((mat) => ARMOR_PIECES.map((piece) =>
     shaped(`${piece}-${mat}`, armorId(piece, mat), 1, 'armaduras', ARMOR_SHAPE[piece], { X: ARMOR_MAT[mat] }))),
+  // Volcanita: se hace un lingote con fragmentos y oro, y se mejora lo de diamante juntándolo con un lingote
+  shapeless('lingote-volcanita', I.LingoteVolcanita, 1, 'herramientas', [I.FragmentoVolcanita, I.FragmentoVolcanita, I.FragmentoVolcanita, I.FragmentoVolcanita, I.LingoteOro, I.LingoteOro, I.LingoteOro, I.LingoteOro]),
+  ...TOOL_TYPES.map((type) => shapeless(`${type}-volcanita`, toolId(type, 'volcanita'), 1, 'herramientas', [toolId(type, 'diamante'), I.LingoteVolcanita])),
+  ...ARMOR_PIECES.map((piece) => shapeless(`${piece}-volcanita`, armorId(piece, 'volcanita'), 1, 'armaduras', [armorId(piece, 'diamante'), I.LingoteVolcanita])),
   // Arco y flechas
   shaped('arco', I.Arco, 1, 'combate', [' |S', '| S', ' |S'], { '|': P_, S: I.Cuerda }),
   shaped('flechas', I.Flecha, 4, 'combate', ['P', '|', 'F'], { P: I.Pedernal, '|': P_, F: I.Pluma }),
@@ -273,11 +284,11 @@ export const SMELT: Partial<Record<number, number>> = {
   [B.Hierro]: I.LingoteHierro, [B.Oro]: I.LingoteOro, [I.CarnePodrida]: I.CarneAsada, [B.Adoquin]: B.Piedra, [B.Tronco]: I.Carbon,
   [I.CerdoCrudo]: I.CerdoAsado, [I.FileteCrudo]: I.Filete, [I.PolloCrudo]: I.PolloAsado, [I.CorderoCrudo]: I.CorderoAsado,
   [B.Arena]: B.Vidrio, [I.BolaArcilla]: I.Ladrillo, [B.Arcilla]: B.Terracota, [B.Arenisca]: B.AreniscaLisa, [B.Piedra]: B.PiedraLisa,
-  [B.LadrillosPiedra]: B.LadrillosAgrietados,
+  [B.LadrillosPiedra]: B.LadrillosAgrietados, [B.MineralVolcanita]: I.FragmentoVolcanita,
 };
 /** Combustible: segundos que arde cada unidad. */
 export const FUEL: Partial<Record<number, number>> = {
-  [I.Carbon]: 80, [B.Tronco]: 15, [B.Tablas]: 15, [B.Mesa]: 15, [B.Cofre]: 15, [I.Palo]: 5, [B.BloqueCarbon]: 720, [B.Libreria]: 15, [I.Cuenco]: 5,
+  [I.Carbon]: 80, [B.Tronco]: 15, [B.Tablas]: 15, [B.Mesa]: 15, [B.Cofre]: 15, [I.Palo]: 5, [B.BloqueCarbon]: 720, [B.Libreria]: 15, [I.Cuenco]: 5, [I.Puerta]: 10,
 };
 export const SMELT_SECONDS = 8;
 

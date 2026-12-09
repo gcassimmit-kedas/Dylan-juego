@@ -323,10 +323,33 @@ Object.assign(PAINT, {
     const ring = Math.floor(Math.hypot(x - 7.5, y - 7.5)) % 3 === 0;
     return { c: shade([84, 84, 92], (ring ? 0.85 : 1) * (0.92 + r() * 0.14)), h: ring ? 0.3 : 0.8 };
   },
+  doorLower: (x: number, y: number, r: () => number): Px => door(x, y, r, false),
+  doorUpper: (x: number, y: number, r: () => number): Px => door(x, y, r, true),
+  oreVolcanite: (x: number, y: number, r: () => number): Px => {
+    // Roca oscura con vetas retorcidas de color ceniza y brasas
+    const vein = Math.abs(Math.sin(x * 0.9 + y * 0.45) + Math.cos(y * 0.8 - x * 0.3)) < 0.35;
+    if (vein) return { c: r() < 0.25 ? [200, 90, 40] : [120, 98, 110], h: 1 };
+    return { c: shade([62, 48, 52], 0.85 + r() * 0.25), h: 0.5 + r() * 0.3 };
+  },
+  blockVolcanite: (x: number, y: number, r: () => number): Px => {
+    const edge = x === 0 || y === 0 || x === 15 || y === 15, plate = x === 7 || y === 7;
+    return { c: edge ? [40, 32, 38] : plate ? [62, 52, 60] : shade([88, 76, 86], 0.92 + r() * 0.1), h: edge || plate ? 0.2 : 0.8 };
+  },
   flowerRed: (x: number, y: number): Px => flower(x, y, [200, 40, 44], [250, 110, 100]),
   flowerYellow: (x: number, y: number): Px => flower(x, y, [240, 196, 30], [255, 236, 120]),
   flowerBlue: (x: number, y: number): Px => flower(x, y, [70, 110, 220], [150, 180, 255]),
 });
+/** Puerta de madera: tablas verticales, dos refuerzos de hierro y, en la mitad de abajo, el tirador. */
+function door(x: number, y: number, r: () => number, upper: boolean): Px {
+  const frame = x === 0 || x === 15 || (upper && y === 0) || (!upper && y === 15);
+  const band = upper ? y === 3 || y === 4 : y === 11 || y === 12;
+  const seam = x % 4 === 3;
+  const handle = !upper && Math.hypot(x - 12, y - 5) < 1.6 && Math.hypot(x - 12, y - 5) > 0.6;
+  if (handle) return { c: [170, 170, 176], h: 1 };
+  if (band && x > 0 && x < 15) return { c: x % 5 === 2 ? [150, 150, 156] : [92, 92, 98], h: 0.9 };
+  if (frame) return { c: [96, 66, 38], h: 1 };
+  return { c: shade([150, 108, 62], (seam ? 0.72 : 0.94 + r() * 0.1)), h: seam ? 0.2 : 0.7 };
+}
 /** Seta: tallo claro y sombrero de color (con motas blancas la roja). */
 function mushroom(x: number, y: number, cap: RGB, spots: boolean): Px {
   if (x >= 7 && x <= 8 && y >= 9 && y <= 14) return { c: [226, 214, 190], h: 1 };

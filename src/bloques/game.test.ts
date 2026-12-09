@@ -781,3 +781,58 @@ test('mod Ultra realista: existe y se acepta', () => {
   assert.ok(MODS2.includes('realista'));
   assert.ok(isMod2('realista'));
 });
+
+// ---------- Puertas y volcanita ----------
+import { isDoor, doorInfo } from './voxel.ts';
+import { armorReduce, SMELT as SMELT2 } from './items.ts';
+
+test('puerta: se pone de dos de alto, se abre y se cierra, y se rompe entera', () => {
+  const { g, p } = flatGame();
+  holdNew(p, It.Puerta, 2);
+  lookAt(p, 22, 10, 20, false);
+  assert.ok(place(g, 'p1'));
+  const lo = g.world.get(22, 11, 20), up = g.world.get(22, 12, 20);
+  assert.ok(isDoor(lo) && isDoor(up) && !doorInfo(lo).upper && doorInfo(up).upper);
+  assert.equal(countInv(p.inv, It.Puerta), 1);
+  // Cerrada no se pasa
+  for (let i = 0; i < 40; i++) movePlayer(g, p, { ...IDLE, mx: 1, mz: 0, yaw: 0 }, 1 / 20);
+  assert.ok(p.body.x < 22, 'cerrada para el paso');
+  Object.assign(p.body, { x: 20.5, z: 20.5 });
+  lookAt(p, 22, 11, 20, false);
+  assert.ok(place(g, 'p1'), 'se abre');
+  assert.ok(doorInfo(g.world.get(22, 11, 20)).open && doorInfo(g.world.get(22, 12, 20)).open, 'las dos mitades');
+  for (let i = 0; i < 60; i++) movePlayer(g, p, { ...IDLE, mx: 1, mz: 0, yaw: 0 }, 1 / 20);
+  assert.ok(p.body.x > 22.5, `abierta se pasa (${p.body.x.toFixed(2)})`);
+  Object.assign(p.body, { x: 20.5, z: 20.5 });
+  lookAt(p, 22, 12, 20, false);
+  assert.ok(place(g, 'p1'), 'se cierra desde la mitad de arriba');
+  assert.ok(!doorInfo(g.world.get(22, 11, 20)).open);
+  holdNew(p, tId('hacha', 'hierro'));
+  lookAt(p, 22, 12, 20);
+  run(g, 2);
+  assert.equal(g.world.get(22, 11, 20), B.Aire); assert.equal(g.world.get(22, 12, 20), B.Aire);
+  assert.equal(countInv(p.inv, It.Puerta), 1, 'suelta una sola puerta');
+  assert.equal(ITM.get(B.Puerta), undefined, 'los bloques de la puerta no se cogen sueltos');
+});
+
+test('volcanita: el mineral solo lo mina el diamante, se funde en fragmentos y mejora lo de diamante', () => {
+  assert.equal(dropOf(B.MineralVolcanita, tId('pico', 'hierro')), null);
+  assert.equal(dropOf(B.MineralVolcanita, tId('pico', 'diamante')), B.MineralVolcanita);
+  assert.equal(SMELT2[B.MineralVolcanita], It.FragmentoVolcanita);
+  for (const id of ['lingote-volcanita', 'pico-volcanita', 'espada-volcanita', 'peto-volcanita', 'bloque-volcanita', 'puertas'])
+    assert.ok(RECIPES.some((r) => r.id === id), id);
+  const pv = ITM.get(tId('pico', 'volcanita'))!.tool!, pd = ITM.get(tId('pico', 'diamante'))!.tool!;
+  assert.ok(pv.speed > pd.speed && pv.tier > pd.tier, 'mejor que el diamante');
+  const full = (mat: 'diamante' | 'volcanita') => (['casco', 'peto', 'perneras', 'botas'] as const).map((pc) => ({ id: armorId(pc, mat), n: 1 }));
+  assert.ok(armorReduce(10, full('volcanita')) < armorReduce(10, full('diamante')), 'la armadura protege más');
+});
+
+test('volcanita: aparece muy abajo, en lo más hondo', () => {
+  let n = 0, high = 0;
+  for (let cx = -8; cx < 8; cx++) for (let cz = -8; cz < 8; cz++) {
+    const c = genChunk(31337, cx, cz);
+    for (let i = 0; i < c.length; i++) if (c[i] === B.MineralVolcanita) { n++; if (Math.floor(i / (CK * CK)) > 13) high++; }
+  }
+  assert.ok(n > 0, 'hay volcanita');
+  assert.equal(high, 0, 'solo en lo más hondo');
+});

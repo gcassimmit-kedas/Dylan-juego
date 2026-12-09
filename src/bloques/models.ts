@@ -379,7 +379,7 @@ export function animateSpider(s: Spider, speed: number, dt: number, hit: boolean
 // ---------- Armadura puesta ----------
 
 /** Colores de cada material de armadura: cuero, hierro, oro, diamante. */
-const ARMOR_TINT = [0x8c5834, 0xd2d4d8, 0xf6cc3a, 0x5ae6dc];
+const ARMOR_TINT = [0x8c5834, 0xd2d4d8, 0xf6cc3a, 0x5ae6dc, 0x5e505e];
 /**
  * Viste al personaje con su armadura. `pieces`: [casco, peto, perneras, botas], cada uno con su material (0 a 3) o -1.
  * Solo rehace las piezas si ha cambiado algo. Cada pieza cuelga de la parte del cuerpo que cubre, para moverse con ella.

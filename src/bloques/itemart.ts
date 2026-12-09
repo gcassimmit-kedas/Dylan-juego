@@ -7,8 +7,8 @@ import { ITEMS, I } from './items.ts';
 import { COLORES } from './voxel.ts';
 import type { Atlas, TexName } from './textures.ts';
 
-const TIER_COLOR: Record<string, string> = { madera: '#a8834e', piedra: '#8e8e90', hierro: '#e2e2e6', diamante: '#5ee8df', oro: '#ffd23a' };
-const ARMOR_COLOR = ['#8c5834', '#d2d4d8', '#fad23c', '#5ae6dc']; // cuero, hierro, oro, diamante
+const TIER_COLOR: Record<string, string> = { madera: '#a8834e', piedra: '#8e8e90', hierro: '#e2e2e6', diamante: '#5ee8df', oro: '#ffd23a', volcanita: '#6a5a6a' };
+const ARMOR_COLOR = ['#8c5834', '#d2d4d8', '#fad23c', '#5ae6dc', '#5e505e']; // cuero, hierro, oro, diamante, volcanita
 const EGG_COLOR: [string, string][] = [['#f0a8a0', '#d06a64'], ['#5a4030', '#e8e2d6'], ['#f4f4f0', '#e04030'], ['#e8e8e4', '#f0b8b0'], ['#3a8a4a', '#2c5a8a'], ['#c8c8c4', '#6a6a6a'], ['#3a3030', '#b02020']];
 const HANDLE = '#6b4a2b';
 const TOOL_TPL: Record<string, string[]> = {
@@ -118,6 +118,22 @@ const SHEARS = [
   '....h..h..h.....',
   '....h..h..h.....',
   '.....hh..hh.....',
+];
+const DOOR = [
+  '................',
+  '....ffffffff....',
+  '....fwWwWwWf....',
+  '....iiiiiiii....',
+  '....fwWwWwWf....',
+  '....fwWwWwWf....',
+  '....fwWwWwWf....',
+  '....fwWwWwhf....',
+  '....fwWwWwWf....',
+  '....fwWwWwWf....',
+  '....iiiiiiii....',
+  '....fwWwWwWf....',
+  '....fwWwWwWf....',
+  '....ffffffff....',
 ];
 const LIGHTER = [
   '................',
@@ -250,6 +266,9 @@ function rawPixels(id: number): Px {
     case I.Tijeras: tpl(SHEARS, { m: '#e2e2e6', M: '#a0a0a8', h: '#c83228' }); break;
     case I.Lapislazuli: for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) if (Math.abs(x - 7.5) + Math.abs(y - 7.5) * 0.8 < 5) put(x, y, (x * 5 + y * 3) % 7 === 0 ? '#e0c860' : x + y < 14 ? '#4a78e0' : '#2a4aa8'); break;
     case I.Polvora: for (let y = 6; y < 14; y++) for (let x = 2; x < 14; x++) if (Math.hypot(x - 7.5, (y - 12) * 1.6) < 6 - (y < 9 ? 1 : 0)) put(x, y, (x * 7 + y * 3) % 5 === 0 ? '#8a8a8a' : (x + y) % 3 ? '#4a4a4c' : '#6a6a6c'); break;
+    case I.Puerta: tpl(DOOR, { w: '#a8784a', W: '#7a5430', f: '#5e3e22', i: '#8a8a90', h: '#c8c8cc' }); break;
+    case I.FragmentoVolcanita: for (let y = 4; y < 13; y++) for (let x = 3; x < 13; x++) if (Math.abs(x - 7.5) * 0.9 + Math.abs(y - 8.5) < 4.6) put(x, y, (x * 3 + y) % 6 === 0 ? '#c86a3a' : x + y < 15 ? '#7a6a78' : '#4a3e48'); break;
+    case I.LingoteVolcanita: tpl(INGOT, { a: '#8a7a8a', b: '#5e505e', c: '#3a3038' }); break;
     case I.Mechero: tpl(LIGHTER, { m: '#d8d8dc', M: '#8a8a90', f: '#4a4a50' }); break;
     case I.Manzana: tpl(APPLE, { r: '#e8343c', R: '#a81e28', l: '#ff8a8a', s: '#5a3a1c', g: '#4caf3c' }); break;
     case I.CarnePodrida: meat('#7a8a4a', '#7a8a4a', false, false); for (const [x, y] of [[5, 6], [8, 9], [10, 6], [6, 10]]) put(x, y, '#4a5a2a'); break;

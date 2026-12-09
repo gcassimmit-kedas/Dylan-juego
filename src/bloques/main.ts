@@ -589,12 +589,13 @@ const CRE_NAME: Record<CreCat, string> = { todo: 'Todo', construccion: 'Construc
 const CRE_ICON: Record<CreCat, IconName> = { todo: 'grid', construccion: 'brickWall', naturaleza: 'tentTree', equipo: 'pickaxe', objetos: 'backpack', huevos: 'sparkles' };
 const NATURE = new Set<number>([B.Hierba, B.Tierra, B.Piedra, B.Tronco, B.Hojas, B.Arena, B.Grava, B.Carbon, B.Hierro, B.Oro, B.Diamante, B.Esmeralda,
   B.Nieve, B.PiedraNevada, B.Arcilla, B.Rosa, B.DienteLeon, B.Aciano, B.HierbaAlta, B.SetaRoja, B.SetaMarron, B.Cana, B.Calabaza,
-  B.Obsidiana, B.Hielo, B.Lapislazuli, B.Telarana, B.PizarraProfunda]);
+  B.Obsidiana, B.Hielo, B.Lapislazuli, B.Telarana, B.PizarraProfunda, B.MineralVolcanita]);
 function creCatOf(id: number): CreCat {
   const d = ITEMS.get(id);
   if (!d) return 'objetos';
   if (d.egg) return 'huevos';
   if (d.tool || d.armor || id === I.Arco || id === I.Flecha || id === I.Tijeras || id === I.Mechero) return 'equipo';
+  if (id === I.Puerta) return 'construccion';
   if (d.block !== undefined) return NATURE.has(d.block) ? 'naturaleza' : 'construccion';
   return 'objetos';
 }
@@ -952,6 +953,7 @@ function flushEvents(evs: GEvent[]) {
       case 'shoot': sfx.enemyShoot(); break;
       case 'smelt': if (Math.hypot(ev.x - me.body.x, ev.z - me.body.z) < 8) sfx.pickup(); if (!$('box').hidden) renderBox(); break;
       case 'drop': if (mine) sfx.pickup(); break;
+      case 'door': if (Math.hypot(ev.x - me.body.x, ev.z - me.body.z) < 16) sfx.hit(); break;
       case 'fuse': if (Math.hypot(ev.x - me.body.x, ev.z - me.body.z) < 24) sfx.fuse(); break;
       case 'boom': {
         const d = Math.hypot(ev.x - me.body.x, ev.y - me.body.y, ev.z - me.body.z);

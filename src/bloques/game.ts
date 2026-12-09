@@ -1,7 +1,7 @@
 // Supervivencia de Bloques: jugadores (moverse, saltar, minar con su tiempo, colocar, luchar), 10 corazones,
 // daño por caída, regeneración, día y noche, monstruos y muerte. Lógica pura: la ejecutan el navegador
 // (un jugador, sin conexión) y el servidor (mundos compartidos, donde manda el servidor).
-import { generate, spawnPoint, raycast, moveBody, bodyBlocked, isSolid, World, B, H, BLOCKS, USABLE, lightOf, key, unkey, type Body } from './voxel.ts';
+import { generate, spawnPoint, raycast, moveBody, bodyBlocked, isSolid, World, B, H, BLOCKS, USABLE, lightOf, key, unkey, isDoor, doorId, doorInfo, type Body } from './voxel.ts';
 import { newInventory, addItem, removeItem, breakTime, dropOf, attackDamage, recipeById, craft as craftInv, cannotCraft, ITEMS, HOTBAR, swapSlots, FOOD, I, SMELT, FUEL, SMELT_SECONDS, matchGrid, recipeLayout, GRID_CELLS, armorReduce, count, type Slot, type Station, type Recipe } from './items.ts';
 import { JUMP_SPEED } from './voxel.ts';
 
@@ -69,7 +69,7 @@ export type GEvent =
   | { kind: 'pickup'; pid: string; item: number; n: number } | { kind: 'join'; pid: string } | { kind: 'leave'; pid: string }
   | { kind: 'smelt'; x: number; y: number; z: number; item: number } | { kind: 'open'; pid: string; what: 'mesa' | 'horno' | 'cofre' }
   | { kind: 'eat'; pid: string; item: number } | { kind: 'drop'; pid: string; item: number }
-  | { kind: 'fuse'; x: number; y: number; z: number } | { kind: 'boom'; x: number; y: number; z: number } | { kind: 'vanish'; x: number; y: number; z: number; near: boolean } | { kind: 'verity'; pid: string; what: string };
+  | { kind: 'fuse'; x: number; y: number; z: number } | { kind: 'door'; x: number; y: number; z: number; open: boolean } | { kind: 'boom'; x: number; y: number; z: number } | { kind: 'vanish'; x: number; y: number; z: number; near: boolean } | { kind: 'verity'; pid: string; what: string };
 
 const MOB: Record<MobKind, { hp: number; speed: number; dmg: number; hw: number; h: number; range: number }> = {
   zombi: { hp: 20, speed: 2.6, dmg: 3, hw: 0.3, h: 1.9, range: 1.3 },
@@ -375,6 +375,8 @@ export function place(g: Game, pid: string): boolean {
   const p = getPlayer(g, pid);
   if (!p || !p.alive) return false;
   const item = held(p), def = item !== null ? ITEMS.get(item) : undefined;
+  if (toggleDoorAhead(g, p)) return true; // una puerta delante se abre o se cierra
+  if (item === I.Puerta) return placeDoor(g, p);
   if (item !== null && FOOD[item]) return eat(g, p, item);
   if (def?.armor) return armorEquip(g, pid, p.sel);
   if (def?.egg) return useEgg(g, p, item!, def.egg);
@@ -403,6 +405,38 @@ export function place(g: Game, pid: string): boolean {
   return true;
 }
 
+/** Abre o cierra la puerta a la que se apunta (las dos mitades). */
+function toggleDoorAhead(g: Game, p: Player): boolean {
+  const d = lookDir(p.input.yaw, Math.max(-1.55, Math.min(1.55, p.input.pitch)));
+  const hit = raycast(g.world, p.body.x, p.body.y + EYE, p.body.z, d[0], d[1], d[2], REACH);
+  if (!hit) return false;
+  const b = g.world.get(hit.x, hit.y, hit.z);
+  if (!isDoor(b)) return false;
+  const info = doorInfo(b), y0 = info.upper ? hit.y - 1 : hit.y, open = !info.open;
+  // Al cerrar, que no atrape a nadie dentro
+  if (!open && g.players.some((q) => q.alive && Math.floor(q.body.x) === hit.x && Math.floor(q.body.z) === hit.z && Math.abs(q.body.y - y0) < 2)) return false;
+  for (const [y, up] of [[y0, false], [y0 + 1, true]] as const) if (isDoor(g.world.get(hit.x, y, hit.z))) setBlock(g, hit.x, y, hit.z, doorId(up, open, info.side));
+  g.events.push({ kind: 'door', x: hit.x, y: y0, z: hit.z, open });
+  return true;
+}
+/** Pone una puerta de dos bloques de alto, de cara a quien la pone. */
+function placeDoor(g: Game, p: Player): boolean {
+  const d = lookDir(p.input.yaw, Math.max(-1.55, Math.min(1.55, p.input.pitch)));
+  const hit = raycast(g.world, p.body.x, p.body.y + EYE, p.body.z, d[0], d[1], d[2], REACH);
+  if (!hit || hit.py < 1 || hit.py + 1 >= H) return false;
+  const { px: x, py: y, pz: z } = hit;
+  if (g.world.get(x, y, z) !== B.Aire || g.world.get(x, y + 1, z) !== B.Aire || !isSolid(g.world.get(x, y - 1, z))) return false;
+  // Si se mira más a lo largo del eje z, la puerta queda atravesada (de lado a lado en x)
+  const side = Math.abs(d[0]) > Math.abs(d[2]);
+  g.world.set(x, y, z, doorId(false, false, side), false); g.world.set(x, y + 1, z, doorId(true, false, side), false);
+  const trapped = g.players.some((q) => q.alive && bodyBlocked(g.world, q.body.x, q.body.y, q.body.z, 0.3, 1.8));
+  g.world.set(x, y, z, B.Aire, false); g.world.set(x, y + 1, z, B.Aire, false);
+  if (trapped) return false;
+  setBlock(g, x, y, z, doorId(false, false, side)); setBlock(g, x, y + 1, z, doorId(true, false, side));
+  if (!isCreative(g)) removeItem(p.inv, I.Puerta, 1);
+  g.events.push({ kind: 'place', pid: p.id, x, y, z, b: doorId(false, false, side) });
+  return true;
+}
 /** Dónde se puede poner cada planta o adorno que no es un cubo (según lo que tiene debajo o al lado). */
 function canStand(_g: Game, b: number, below: number, side: number): boolean {
   switch (b) {
@@ -619,6 +653,8 @@ function stepPlayer(g: Game, p: Player, dt: number) {
     let drop = isCreative(g) ? null : dropOf(b, held(p));
     if (drop === B.Grava && g.rand() < 0.15) drop = I.Pedernal; // la grava a veces suelta pedernal
     setBlock(g, hit.x, hit.y, hit.z, B.Aire);
+    // Una puerta se quita entera (la otra mitad no suelta nada más)
+    if (isDoor(b)) { const oy = doorInfo(b).upper ? hit.y - 1 : hit.y + 1; if (isDoor(g.world.get(hit.x, oy, hit.z))) setBlock(g, hit.x, oy, hit.z, B.Aire); }
     const bi = key(hit.x, hit.y, hit.z), box = g.boxes.get(bi);
     if (box) { for (const s of box.slots) if (s) addItem(p.inv, s.id, s.n); g.boxes.delete(bi); }
     // Una antorcha o una flor sin apoyo cae con el bloque

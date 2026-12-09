@@ -1,7 +1,7 @@
 // Convierte un trozo del mundo (16 x 16 columnas) en mallas: solo las caras que se ven, con sombra en las
 // esquinas (oclusión ambiental) y luz: a cielo abierto, a oscuras bajo tierra, o iluminado por antorchas.
 // Lógica pura: devuelve listas de números que el cliente convierte en geometría.
-import { World, B, BLOCKS, H, isSee, lightOf, CHUNK, INVISIBLE, type Tex } from './voxel.ts';
+import { World, B, BLOCKS, H, isSee, lightOf, CHUNK, INVISIBLE, isDoor, doorBox, type Tex } from './voxel.ts';
 
 export { CHUNK };
 export type UV = (t: Tex) => [number, number, number, number];
@@ -80,6 +80,7 @@ export function meshChunk(w: World, cx: number, cz: number, uvOf: UV): { solid: 
     if (b === B.Aire || INVISIBLE.has(b)) continue;
     const def = BLOCKS[b];
     // Antorchas y flores: dos planos cruzados. La antorcha brilla; la flor toma la luz del sitio.
+    if (isDoor(b)) { boxMesh(see, x, y, z, doorBox(b), uvOf(def.tex[1]), light(x, y, z)); continue; }
     if (def.cross) { torchMesh(see, x, y, z, uvOf(def.tex[1]), def.light ? 1 : light(x, y, z), def.light ? 1 : 0); continue; }
     const out = def.see ? see : solid;
     for (const f of FACES) {
@@ -115,6 +116,20 @@ export function meshChunk(w: World, cx: number, cz: number, uvOf: UV): { solid: 
 }
 
 /** Antorcha: dos planos cruzados con la textura (con transparencia). */
+/** Caja fina dentro de una casilla (la hoja de una puerta): sus seis caras, con la textura entera en cada una. */
+function boxMesh(m: MeshData, x: number, y: number, z: number, [ax, ay, az, bx, by, bz]: number[], [u0, v0, u1, v1]: [number, number, number, number], lit: number) {
+  const F: [number[], number[][]][] = [
+    [[1, 0, 0], [[bx, ay, bz], [bx, ay, az], [bx, by, az], [bx, by, bz]]], [[-1, 0, 0], [[ax, ay, az], [ax, ay, bz], [ax, by, bz], [ax, by, az]]],
+    [[0, 1, 0], [[ax, by, bz], [bx, by, bz], [bx, by, az], [ax, by, az]]], [[0, -1, 0], [[ax, ay, az], [bx, ay, az], [bx, ay, bz], [ax, ay, bz]]],
+    [[0, 0, 1], [[ax, ay, bz], [bx, ay, bz], [bx, by, bz], [ax, by, bz]]], [[0, 0, -1], [[bx, ay, az], [ax, ay, az], [ax, by, az], [bx, by, az]]],
+  ];
+  for (const [n, c] of F) {
+    const base = m.pos.length / 3, shade = n[1] > 0 ? 1 : n[1] < 0 ? 0.55 : n[0] ? 0.8 : 0.9;
+    for (const [px, py, pz] of c) { m.pos.push(x + px, y + py, z + pz); m.nrm.push(n[0], n[1], n[2]); m.col.push(lit * shade, lit * shade, lit * shade); m.glow.push(0); }
+    m.uv.push(u0, v1, u1, v1, u1, v0, u0, v0);
+    m.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+}
 function torchMesh(m: MeshData, x: number, y: number, z: number, [u0, v0, u1, v1]: [number, number, number, number], lit = 1, glow = 1) {
   for (const [ax, az, bx, bz] of [[0.15, 0.15, 0.85, 0.85], [0.85, 0.15, 0.15, 0.85]]) {
     for (const flip of [false, true]) {
