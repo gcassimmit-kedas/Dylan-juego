@@ -254,8 +254,16 @@
         <button id="lobbyClose" class="btn" aria-label="Cerrar lista de mundos" data-icon="x"></button>
       </div>
       <div class="lobby-body">
+        <div class="lobby-tools">
+          <label class="field" for="nick"><span>Tu apodo</span>
+            <input id="nick" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Por ejemplo: Dragón 7" /></label>
+          <small id="nickHelp" class="help">Usa un apodo inventado, nunca tu nombre real: lo verán todos en la lista.</small>
+          <label class="field search" for="friendSearch"><span data-icon="search"></span>
+            <input id="friendSearch" type="search" autocomplete="off" spellcheck="false" placeholder="Busca a tu amigo por su apodo" aria-label="Buscar a un amigo por su apodo" /></label>
+        </div>
         <p id="lobbyStatus" class="lobby-status" role="status" aria-live="polite"></p>
         <ul id="roomsList" class="servers" aria-label="Mundos"></ul>
+        <button id="lobbyRetry" class="btn" hidden><span data-icon="refreshCw"></span> Reintentar</button>
       </div>
     </div>
   </div>

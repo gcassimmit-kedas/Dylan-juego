@@ -4,6 +4,7 @@
 import { WebSocket } from 'ws';
 import { randomBytes } from 'node:crypto';
 import { newGame, addPlayer, removePlayer, step, place, craft, selectSlot, moveSlot, respawn, getPlayer, verityCommand, isMod, boxMove, getBox, gridPut, gridTake, gridFill, gridCraft, setGridSize, armorEquip, armorTake, creativeGive, creativeTrash, dropItem, trade, type Game, type Look, type ModId, type VerityCmd } from '../src/bloques/game.ts';
+import { checkName } from '../src/shooter/moderation.ts';
 import { encodeSnapshot, clampMInput, isLook, MAX_PLAYERS, TICK_HZ, type MClientMsg, type MServerMsg, type WorldInfo } from '../src/bloques/protocol.ts';
 import { randomServerName, roomPaused, reportsToKick } from '../src/shooter/protocol.ts';
 
@@ -18,7 +19,7 @@ const KEEP_EMPTY_MS = 10 * 60 * 1000;
 const LOOK_NAME: Record<Look, string> = { coloso: 'Grande', halcon: 'Rápido' };
 
 function send(c: MClient, m: MServerMsg) { if (c.ws.readyState === WebSocket.OPEN) c.ws.send(JSON.stringify(m)); }
-const info = (r: WorldRoom): WorldInfo => ({ id: r.id, name: r.name, players: r.clients.size, max: MAX_PLAYERS, mods: [...r.game.mods] });
+const info = (r: WorldRoom): WorldInfo => ({ id: r.id, name: r.name, players: r.clients.size, max: MAX_PLAYERS, mods: [...r.game.mods], names: [...r.clients.values()].map((c) => c.name) });
 export const worldList = () => [...worlds.values()].filter((r) => r.clients.size > 0).map(info).sort((a, b) => b.players - a.players);
 
 function createWorld(mods: ModId[]): WorldRoom {
@@ -28,12 +29,21 @@ function createWorld(mods: ModId[]): WorldRoom {
   return r;
 }
 
-function join(c: MClient, r: WorldRoom) {
+function join(c: MClient, r: WorldRoom, wanted?: unknown) {
   if (c.world) leave(c);
   if (r.clients.size >= MAX_PLAYERS) return send(c, { t: 'error', msg: `${r.name} está lleno (${MAX_PLAYERS}/${MAX_PLAYERS}). Elige otro mundo.` });
-  const used = new Set([...r.clients.values()].map((x) => x.name));
-  let n = 1; while (used.has(`${LOOK_NAME[c.look]} ${n}`)) n++;
-  c.name = `${LOOK_NAME[c.look]} ${n}`;
+  const used = new Set([...r.clients.values()].map((x) => x.name.toLowerCase()));
+  // Apodo escrito por el jugador: pasa por el filtro; si no vale (o no hay), uno automático
+  const check = wanted === undefined || wanted === '' ? null : checkName(wanted);
+  if (check && !check.ok) send(c, { t: 'notice', msg: `${check.reason} Juegas con un nombre automático.` });
+  if (check?.ok) {
+    let name = check.name, n = 2;
+    while (used.has(name.toLowerCase())) name = `${check.name.slice(0, 13)} ${n++}`;
+    c.name = name;
+  } else {
+    let n = 1; while (used.has(`${LOOK_NAME[c.look]} ${n}`.toLowerCase())) n++;
+    c.name = `${LOOK_NAME[c.look]} ${n}`;
+  }
   r.clients.set(c.pid, c); c.world = r; c.paused = false; c.lastInput = Date.now();
   addPlayer(r.game, c.pid, c.name, c.look);
   r.emptySince = 0;
@@ -71,7 +81,7 @@ function tick(r: WorldRoom) {
     if (c.ws.readyState === WebSocket.OPEN && c.ws.bufferedAmount < 512 * 1024)
       c.ws.send(JSON.stringify({ t: 'ms', s: encodeSnapshot(g, r.tick, c.pid, events, changes, openBox(c)) } satisfies MServerMsg));
 }
-setInterval(() => { for (const r of worlds.values()) tick(r); }, 1000 / TICK_HZ);
+setInterval(() => { for (const r of worlds.values()) tick(r); }, 1000 / TICK_HZ).unref(); // no retiene el proceso (lo mantiene el servidor web)
 
 /** El horno o cofre que tiene abierto el jugador, si sigue existiendo. */
 function openBox(c: MClient) {
@@ -109,12 +119,12 @@ export function onWorldMessage(c: MClient, m: MClientMsg, save: (entry: object) 
     case 'mhost':
       c.look = isLook(m.look) ? m.look : 'coloso';
       if (worlds.size >= MAX_WORLDS) { send(c, { t: 'error', msg: 'No hay sitio para más mundos ahora. Únete a uno de la lista.' }); return true; }
-      join(c, createWorld(Array.isArray(m.mods) ? [...new Set(m.mods.filter(isMod))] : [])); return true;
+      join(c, createWorld(Array.isArray(m.mods) ? [...new Set(m.mods.filter(isMod))] : []), m.name); return true;
     case 'mjoin': {
       c.look = isLook(m.look) ? m.look : 'coloso';
       const target = worlds.get(String(m.world));
       if (!target) { send(c, { t: 'error', msg: 'Ese mundo ya no existe. Crea uno nuevo o elige otro de la lista.' }); return true; }
-      if (c.world !== target) join(c, target);
+      if (c.world !== target) join(c, target, m.name);
       return true;
     }
     case 'min': { const p = g && getPlayer(g, c.pid); if (p) { p.input = clampMInput(m.i); c.lastInput = Date.now(); } return true; }

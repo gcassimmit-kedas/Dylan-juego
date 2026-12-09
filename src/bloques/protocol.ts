@@ -5,12 +5,14 @@ import type { Slot } from './items.ts';
 export const MAX_PLAYERS = 7;
 export const TICK_HZ = 20;
 
-export interface WorldInfo { id: string; name: string; players: number; max: number; mods: ModId[] }
+/** Mundo de la lista: con los apodos de quienes están dentro, para buscar a un amigo. */
+export interface WorldInfo { id: string; name: string; players: number; max: number; mods: ModId[]; names?: string[] }
 
 export type MClientMsg =
   | { t: 'mlist' }
-  | { t: 'mhost'; look?: string; mods?: unknown }
-  | { t: 'mjoin'; world: string; look?: string }
+  /** name: apodo que escribió el jugador (el servidor lo filtra; si no vale, pone uno automático). */
+  | { t: 'mhost'; look?: string; mods?: unknown; name?: string }
+  | { t: 'mjoin'; world: string; look?: string; name?: string }
   | { t: 'min'; i: unknown }
   | { t: 'mplace' } | { t: 'mcraft'; r: string } | { t: 'mslot'; s: number } | { t: 'mswap'; a: number; b: number } | { t: 'mrespawn' }
   | { t: 'mpause'; v: boolean } | { t: 'mleave' }

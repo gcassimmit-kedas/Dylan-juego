@@ -12,6 +12,7 @@ import { newGame, addPlayer, step, place, selectSlot, moveSlot, respawn, lookDir
   walkSpeed, jumpSpeed, MODS, MOD_INFO, MAX_HP, MAX_FOOD, EYE, REACH, type Game, type GEvent, type Look, type MobKind, type ModId, type VerityCmd,
   gridPut, gridTake, gridFill, gridCraft, setGridSize, armorEquip, armorTake, creativeGive, creativeTrash, isAnimal, dropItem, villagerProf, trade, TRADES } from './game.ts';
 import { OFICIO_NAME, villageInCell } from './estructuras.ts';
+import { checkName } from '../shooter/moderation.ts';
 import { verity } from './verity.ts';
 import { ITEMS, RECIPES, HOTBAR, SLOTS, count, itemName, toolId, SMELT, FUEL, SMELT_SECONDS, matchGrid, recipeLayout, GRID_CELLS, ARMOR_PIECES, armorId, I, type Slot, type Station, type Recipe, type RecipeCat } from './items.ts';
 import type { IconName } from '../ui/icons.ts';
@@ -1092,8 +1093,8 @@ async function play() {
     startSolo(); return;
   }
   hosting = !invitedWorld;
-  if (invitedWorld) net.send({ t: 'mjoin', world: invitedWorld, look: savedLook() });
-  else net.send({ t: 'mhost', look: savedLook(), mods: chosenMods() });
+  if (invitedWorld) net.send({ t: 'mjoin', world: invitedWorld, look: savedLook(), name: myNick() });
+  else net.send({ t: 'mhost', look: savedLook(), mods: chosenMods(), name: myNick() });
 }
 net.onJoined = () => {
   const w = net.world!;
@@ -1181,52 +1182,91 @@ function multiFrame(dt: number, inp: Inp) {
   net.sendInput(i.mx, i.mz, i.jump, i.attack, yaw, pitch, i.down, i.fly);
 }
 
+// Apodo (opcional): se guarda en el dispositivo y el servidor lo filtra. Sin apodo válido, uno automático.
+const nickEl = $<HTMLInputElement>('nick'), nickHelp = $('nickHelp');
+nickEl.value = readStr('bloques.apodo');
+function myNick(): string | undefined {
+  const raw = nickEl.value.trim();
+  if (!raw) return undefined;
+  const c = checkName(raw);
+  return c.ok ? c.name : undefined;
+}
+function renderNickHelp() {
+  const raw = nickEl.value.trim(), c = raw ? checkName(raw) : null;
+  nickHelp.textContent = c && !c.ok ? c.reason : 'Usa un apodo inventado, nunca tu nombre real: lo verán todos en la lista.';
+  nickHelp.classList.toggle('error', !!c && !c.ok);
+}
+nickEl.addEventListener('input', () => { writeStr('bloques.apodo', nickEl.value.trim()); renderNickHelp(); });
+const searchEl = $<HTMLInputElement>('friendSearch');
+const fold = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+let lastRooms: WorldInfo[] | null = null;
+searchEl.addEventListener('input', () => renderRooms(lastRooms));
+
 // Lista de mundos públicos
 const lobbyEl = $('lobby'), lobbyStatus = $('lobbyStatus');
 function setLobbyStatus(text: string, error = false) { lobbyStatus.textContent = text; lobbyStatus.classList.toggle('error', error); }
 function renderRooms(rooms: WorldInfo[] | null) {
+  lastRooms = rooms;
   const list = $('roomsList');
-  const message = (ic: 'wifiOff' | 'users', text: string) => {
+  const message = (ic: 'wifiOff' | 'users' | 'search', text: string) => {
     list.innerHTML = '';
     const li = document.createElement('li'); li.className = 'empty';
     li.innerHTML = `${icon(ic)}<span></span>`; li.querySelector('span')!.textContent = text;
     list.appendChild(li);
   };
-  if (!rooms) { message('wifiOff', 'Sin conexión con los servidores'); return; }
-  if (!rooms.length) { message('users', 'Ahora no hay nadie jugando. Pulsa Jugar: tu mundo aparecerá aquí y podrás invitar a tus amigos con un enlace.'); return; }
+  $('lobbyRetry').hidden = !!rooms;
+  if (!rooms) { message('wifiOff', 'Sin conexión con el servidor de mundos'); return; }
+  if (!rooms.length) { message('users', 'Ahora no hay ningún mundo abierto. Pulsa Jugar: tu mundo aparecerá aquí para todos, en cualquier dispositivo, y podrás invitar a tus amigos con un enlace.'); return; }
+  // Buscar a un amigo: solo los mundos donde hay alguien con ese apodo (se busca aquí, en el dispositivo)
+  const q = fold(searchEl.value.trim());
+  const shown = q ? rooms.filter((r) => (r.names ?? []).some((n) => fold(n).includes(q))) : rooms;
+  if (!shown.length) { message('search', `Nadie con el apodo «${searchEl.value.trim()}» está jugando ahora. Pídele que entre en un mundo, o crea el tuyo y pásale el enlace.`); return; }
   list.querySelector('.empty')?.remove();
-  const ids = new Set(rooms.map((r) => r.id));
+  const ids = new Set(shown.map((r) => r.id));
   for (const old of list.querySelectorAll<HTMLButtonElement>('.server')) if (!ids.has(old.dataset.id!)) old.parentElement!.remove();
-  for (const r of rooms) {
+  for (const r of shown) {
     let b = list.querySelector<HTMLButtonElement>(`.server[data-id="${r.id}"]`);
     if (!b) {
       b = document.createElement('button'); b.className = 'server'; b.dataset.id = r.id;
-      b.innerHTML = `<span class="sv-ic">${icon('blocks')}</span><span class="sv-txt"><span class="sv-name"></span><span class="sv-state"></span></span><span class="sv-count"><span class="sv-dots"></span><span class="sv-n"></span></span>`;
+      b.innerHTML = `<span class="sv-ic">${icon('blocks')}</span><span class="sv-txt"><span class="sv-name"></span><span class="sv-state"></span><span class="sv-people"></span></span><span class="sv-count"><span class="sv-dots"></span><span class="sv-n"></span></span>`;
       b.querySelector('.sv-name')!.textContent = r.name;
       const id = r.id, name = r.name;
-      b.addEventListener('click', () => { setLobbyStatus(`Entrando en ${name}`); net.send({ t: 'mjoin', world: id, look: savedLook() }); });
+      b.addEventListener('click', () => { setLobbyStatus(`Entrando en ${name}`); net.send({ t: 'mjoin', world: id, look: savedLook(), name: myNick() }); });
       const li = document.createElement('li'); li.appendChild(b); list.appendChild(li);
     }
     const full = r.players >= r.max;
     b.disabled = full; b.classList.toggle('full', full); b.classList.toggle('busy', r.players > 0);
     const mods = (r.mods ?? []).map((m) => MOD_INFO[m]?.name).filter(Boolean).join(', ');
-    b.querySelector('.sv-state')!.textContent = full ? 'Mundo lleno' : `${mods ? `Mods: ${mods}` : 'Sin mods'} · toca para entrar`;
-    b.querySelector('.sv-n')!.textContent = `${r.players}/${r.max}`;
-    b.querySelector('.sv-dots')!.innerHTML = Array.from({ length: r.max }, (_, k) => `<i class="${k < r.players ? 'on' : ''}"></i>`).join('');
-    b.setAttribute('aria-label', `${r.name}: ${r.players} de ${r.max} jugadores${full ? ', lleno' : ''}`);
+    const n = r.players;
+    b.querySelector('.sv-state')!.textContent = full ? 'Mundo lleno' : `${n === 1 ? '1 jugador' : `${n} jugadores`} · ${mods ? `Mods: ${mods}` : 'Sin mods'} · toca para entrar`;
+    // Quién está dentro, con el amigo buscado resaltado (todo como texto)
+    const people = b.querySelector('.sv-people')!;
+    people.textContent = '';
+    (r.names ?? []).forEach((nm, k) => {
+      if (k) people.append(', ');
+      if (q && fold(nm).includes(q)) { const m = document.createElement('mark'); m.textContent = nm; people.append(m); } else people.append(nm);
+    });
+    b.querySelector('.sv-n')!.textContent = `${n}/${r.max}`;
+    b.querySelector('.sv-dots')!.innerHTML = Array.from({ length: r.max }, (_, k) => `<i class="${k < n ? 'on' : ''}"></i>`).join('');
+    b.setAttribute('aria-label', `${r.name}: ${n} de ${r.max} jugadores${(r.names ?? []).length ? `: ${(r.names ?? []).join(', ')}` : ''}${full ? ', lleno' : ''}`);
   }
 }
 async function openLobby(message = '') {
   unlock();
   lobbyEl.hidden = false;
+  renderNickHelp();
   setLobbyStatus(message || 'Conectando', !!message);
   if (await connectQuick()) {
     if (!message) setLobbyStatus('');
     net.send({ t: 'mlist' });
     clearInterval(listTimer);
     listTimer = window.setInterval(() => { if (lobbyEl.hidden || !net.connected) clearInterval(listTimer); else net.send({ t: 'mlist' }); }, 2000);
-  } else { setLobbyStatus('No se puede conectar con los servidores ahora. Comprueba tu conexión a internet.', true); renderRooms(null); }
+  } else {
+    setLobbyStatus('No se pudo conectar con el servidor de mundos. Si tienes internet, el servidor puede estar apagado o arrancando: prueba otra vez en un minuto. Mientras, puedes jugar en tu mundo.', true);
+    renderRooms(null);
+  }
 }
+$('lobbyRetry').addEventListener('click', () => void openLobby());
 net.onRooms = (r) => renderRooms(r);
 $('lobbyClose').addEventListener('click', () => { lobbyEl.hidden = true; clearInterval(listTimer); if (mode !== 'multi') { netClosing = true; net.close(); netClosing = false; } });
 $('play').addEventListener('click', () => openCharSelect(() => (invitedWorld ? void play() : openMods(() => void play())), invitedWorld ? 'Te han invitado' : 'Tu personaje'));
