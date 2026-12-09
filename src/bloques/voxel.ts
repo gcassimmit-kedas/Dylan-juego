@@ -13,7 +13,7 @@ export const B = {
   Rosa: 37, DienteLeon: 38, Aciano: 39,
   /** Familias de 16 colores (en el orden de COLORES): lana 40-55, terracota teñida 56-71, vidrio teñido 72-87. */
   Lana: 40, TerracotaColor: 56, VidrioColor: 72,
-  PiedraLisa: 88, LadrillosAgrietados: 89, LadrillosCincelados: 90, BloqueHueso: 91,
+  PiedraLisa: 88, LadrillosAgrietados: 89, LadrillosCincelados: 90, BloqueHueso: 91, HierbaAlta: 92,
 } as const;
 /** Los 16 colores de lanas, tintes, terracota y vidrio (el índice se suma al primer bloque de cada familia). */
 export const COLORES: { name: string; rgb: [number, number, number] }[] = [
@@ -31,7 +31,7 @@ export type Tex =
   | 'furnaceOn' | 'chest' | 'chestTop' | 'oreEmerald' | 'snow' | 'snowSide'
   | 'glass' | 'brick' | 'stoneBricks' | 'sandstone' | 'sandstoneTop' | 'sandstoneSmooth' | 'sandstoneCarved' | 'lantern'
   | 'metal' | 'gold' | 'blockDiamond' | 'blockEmerald' | 'blockCoal' | 'clay' | 'terracotta' | 'flowerRed' | 'flowerYellow' | 'flowerBlue'
-  | 'smoothStone' | 'crackedBricks' | 'carvedBricks' | 'boneSide' | 'boneTop'
+  | 'smoothStone' | 'crackedBricks' | 'carvedBricks' | 'boneSide' | 'boneTop' | 'tallGrass'
   | `wool${number}` | `terra${number}` | `glassC${number}`;
 /** Herramienta que va mejor para cada bloque. */
 export type ToolKind = 'pico' | 'hacha' | 'pala' | null;
@@ -106,6 +106,7 @@ export const BLOCKS: BlockDef[] = [
   D('Ladrillos de piedra agrietados', 1.5, 'pico', 'crackedBricks', { needs: 1 }),
   D('Ladrillos de piedra cincelados', 1.5, 'pico', 'carvedBricks', { needs: 1 }),
   D('Bloque de hueso', 2, 'pico', ['boneTop', 'boneSide', 'boneTop'], { needs: 1 }),
+  D('Hierba alta', 0, null, 'tallGrass', { solid: false, see: true, cross: true, drop: null }),
 ];
 /** Bloques que se usan (se abren) en vez de colocar algo encima. */
 export const USABLE = new Set<number>([B.Mesa, B.Horno, B.HornoEncendido, B.Cofre]);
@@ -121,18 +122,28 @@ function hash3(x: number, y: number, z: number, seed: number): number {
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
 }
+/** Azar bien mezclado por casilla (para repartir árboles y plantas sin que salgan en filas). */
+function rand2(a: number, b: number, salt: number, seed: number): number {
+  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35) ^ Math.imul(salt + seed, 0x27d4eb2f);
+  h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
 const fade = (t: number) => t * t * (3 - 2 * t);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+/** Valor al azar de cada punto de la red del ruido (bien mezclado: sin franjas en diagonal). */
+function lattice(x: number, y: number, z: number, seed: number): number {
+  return rand2(x, Math.imul(z, 0x632be5ab) ^ y, 0x3c6ef372 + y, seed);
+}
 /** Ruido suave en 2D (de 0 a 1). */
 export function noise2(x: number, z: number, seed: number): number {
   const xi = Math.floor(x), zi = Math.floor(z), tx = fade(x - xi), tz = fade(z - zi);
-  const a = hash3(xi, 0, zi, seed), b = hash3(xi + 1, 0, zi, seed), c = hash3(xi, 0, zi + 1, seed), d = hash3(xi + 1, 0, zi + 1, seed);
+  const a = lattice(xi, 0, zi, seed), b = lattice(xi + 1, 0, zi, seed), c = lattice(xi, 0, zi + 1, seed), d = lattice(xi + 1, 0, zi + 1, seed);
   return lerp(lerp(a, b, tx), lerp(c, d, tx), tz);
 }
 /** Ruido suave en 3D (de 0 a 1). */
 export function noise3(x: number, y: number, z: number, seed: number): number {
   const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), tx = fade(x - xi), ty = fade(y - yi), tz = fade(z - zi);
-  const h = (i: number, j: number, k: number) => hash3(xi + i, yi + j, zi + k, seed);
+  const h = (i: number, j: number, k: number) => lattice(xi + i, yi + j, zi + k, seed);
   return lerp(
     lerp(lerp(h(0, 0, 0), h(1, 0, 0), tx), lerp(h(0, 1, 0), h(1, 1, 0), tx), ty),
     lerp(lerp(h(0, 0, 1), h(1, 0, 1), tx), lerp(h(0, 1, 1), h(1, 1, 1), tx), ty), tz);
@@ -147,6 +158,8 @@ export const H = 112;
 /** Hasta dónde se puede ir (muy lejos: a efectos de juego, sin límite). */
 export const LIMIT = 30000;
 const CH_SIZE = CHUNK * CHUNK * H;
+/** Plantas que un árbol puede pisar al crecer (flores, hierba alta). */
+const CROSS_GEN = new Set<number>([37, 38, 39, 92]);
 
 /** Número único de una casilla del mundo (sirve de clave para guardar cambios). */
 export const key = (x: number, y: number, z: number) => ((x + 32768) * 65536 + (z + 32768)) * 128 + y;
@@ -163,7 +176,13 @@ export function biomeAt(x: number, z: number, seed: number): Biome {
   if (mount > 0.62) return 'montana';
   const temp = noise2(x / 260, z / 260, seed + 9), wet = noise2(x / 140, z / 140, seed + 11);
   if (temp > 0.66) return 'desierto';
+  if (flatness(x, z, seed) > 0.45) return 'llanura'; // zonas planas y abiertas
   return wet > 0.52 ? 'bosque' : 'llanura';
+}
+/** De 0 a 1: cuánto se allana el terreno (llanuras grandes, lejos de las montañas). */
+function flatness(x: number, z: number, seed: number): number {
+  const f = noise2(x / 230, z / 230, seed + 21);
+  return Math.max(0, Math.min(1, (f - 0.5) * 3));
 }
 
 /** Altura del suelo en la columna (x, z): colinas suaves, valles y montañas altas. */
@@ -174,7 +193,10 @@ export function surfaceHeight(x: number, z: number, seed: number): number {
   const ridge = 1 - Math.abs(noise2(x / 28, z / 28, seed + 17) * 2 - 1);
   const peaks = mount > 0.5 ? Math.pow((mount - 0.5) * 2, 1.5) * 46 * (0.45 + ridge * 0.75) : 0;
   const valleys = noise2(x / 200, z / 200, seed + 5) * 10;
-  return Math.max(8, Math.min(H - 6, Math.round(50 + n * 22 + valleys - 6 + peaks)));
+  // En las llanuras el relieve se suaviza mucho (y no hay picos)
+  const flat = mount > 0.5 ? 0 : flatness(x, z, seed);
+  const hills = n * 22 * (1 - flat * 0.8) + 22 * 0.5 * flat * 0.8;
+  return Math.max(8, Math.min(H - 6, Math.round(50 + hills + valleys - 6 + peaks)));
 }
 
 /** Genera un trozo del mundo: siempre igual para la misma semilla, en el servidor y en todos los dispositivos. */
@@ -238,36 +260,77 @@ export function generateChunk(seed: number, cx: number, cz: number): Uint8Array 
     const x = x0 + lx, z = z0 + lz, h = heights[lx * CHUNK + lz];
     if (h + 1 >= H || c[idx(lx, h, lz)] !== B.Hierba || c[idx(lx, h + 1, lz)] !== B.Aire) continue;
     const patch = noise2(x / 7, z / 7, seed + 83);
-    if (patch < 0.7 || hash3(x, 3, z, seed + 87) > 0.25) continue;
+    if (patch < 0.76 || rand2(x, z, 87, seed) > 0.1) continue; // manchitas de flores, no alfombras
     const kind = noise2(x / 23, z / 23, seed + 89);
     c[idx(lx, h + 1, lz)] = kind < 0.4 ? B.Rosa : kind < 0.7 ? B.DienteLeon : B.Aciano;
   }
-  // Árboles (también los que nacen en el trozo de al lado y meten hojas en este)
-  for (let x = x0 - 3; x < x0 + CHUNK + 3; x++) for (let z = z0 - 3; z < z0 + CHUNK + 3; z++) {
-    const bio = biomeAt(x, z, seed);
-    const density = bio === 'bosque' ? 0.018 : bio === 'llanura' ? 0.003 : 0;
-    if (!density || hash3(x, 7, z, seed + 500) > density) continue;
-    const y = surfaceHeight(x, z, seed);
-    if (y > 74) continue;
-    const trunk = 4 + Math.floor(hash3(x, 9, z, seed) * 3);
-    const put = (px: number, py: number, pz: number, b: number, onlyAir: boolean) => {
-      const lx = px - x0, lz = pz - z0;
-      if (lx < 0 || lz < 0 || lx >= CHUNK || lz >= CHUNK || py < 0 || py >= H) return;
-      if (!onlyAir || c[idx(lx, py, lz)] === B.Aire) c[idx(lx, py, lz)] = b;
-    };
-    // El tronco solo si el suelo sigue ahí (no lo ha comido una cueva)
-    const lx0 = x - x0, lz0 = z - z0;
-    if (lx0 >= 0 && lz0 >= 0 && lx0 < CHUNK && lz0 < CHUNK && c[idx(lx0, y, lz0)] !== B.Hierba) continue;
-    put(x, y, z, B.Tierra, false);
-    for (let i = 1; i <= trunk; i++) put(x, y + i, z, B.Tronco, false);
-    const top = y + trunk;
-    for (let dy = -2; dy <= 1; dy++) {
-      const r = dy >= 0 ? 1 : 2;
-      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
-        if (Math.abs(dx) === r && Math.abs(dz) === r && (dy === 1 || hash3(x + dx, top + dy, z + dz, seed) < 0.5)) continue;
-        put(x + dx, top + dy, z + dz, B.Hojas, true);
+  // Árboles repartidos: el mundo se divide en casillas de 6 x 6 y en cada una puede nacer, como mucho, un árbol
+  // en un punto al azar de su interior. Así nunca salen pegados en fila y quedan claros entre ellos.
+  // También los de las casillas de al lado, que meten hojas en este trozo.
+  const put = (px: number, py: number, pz: number, b: number, onlyAir: boolean) => {
+    const lx = px - x0, lz = pz - z0;
+    if (lx < 0 || lz < 0 || lx >= CHUNK || lz >= CHUNK || py < 0 || py >= H) return;
+    if (!onlyAir || c[idx(lx, py, lz)] === B.Aire || CROSS_GEN.has(c[idx(lx, py, lz)])) c[idx(lx, py, lz)] = b;
+  };
+  const CELL = 6;
+  for (let gx = Math.floor((x0 - 4) / CELL); gx <= Math.floor((x0 + CHUNK + 4) / CELL); gx++)
+    for (let gz = Math.floor((z0 - 4) / CELL); gz <= Math.floor((z0 + CHUNK + 4) / CELL); gz++) {
+      const x = gx * CELL + 1 + Math.floor(rand2(gx, gz, 1, seed) * (CELL - 2)), z = gz * CELL + 1 + Math.floor(rand2(gx, gz, 2, seed) * (CELL - 2));
+      const bio = biomeAt(x, z, seed);
+      const flat = flatness(x, z, seed);
+      // Bosque: casi todas las casillas; llanura: muy pocos y aún menos en las más planas; montaña baja: algunos
+      const chance = bio === 'bosque' ? 0.62 : bio === 'llanura' ? 0.07 * (1 - flat * 0.8) : bio === 'montana' ? 0.12 : 0;
+      if (rand2(gx, gz, 3, seed) >= chance) continue;
+      const y = surfaceHeight(x, z, seed);
+      if (y > 80) continue;
+      // El tronco solo si el suelo sigue ahí (no lo ha comido una cueva)
+      const lx0 = x - x0, lz0 = z - z0;
+      if (lx0 >= 0 && lz0 >= 0 && lx0 < CHUNK && lz0 < CHUNK && c[idx(lx0, y, lz0)] !== B.Hierba) continue;
+      // Forma del árbol: normal, alto y estrecho, grande y ancho, o un arbusto
+      const r = rand2(gx, gz, 4, seed);
+      const kind = bio === 'llanura' && r < 0.45 ? 'arbusto' : bio === 'bosque' && r < 0.14 ? 'grande' : r > 0.72 ? 'alto' : 'normal';
+      put(x, y, z, B.Tierra, false);
+      if (kind === 'arbusto') {
+        put(x, y + 1, z, B.Tronco, false);
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = 1; dy <= 2; dy++)
+          if ((dx === 0 && dz === 0 && dy === 1) || (Math.abs(dx) + Math.abs(dz) === 2 && rand2(x + dx, z + dz, 5 + dy, seed) < 0.6)) continue;
+          else put(x + dx, y + dy, z + dz, B.Hojas, true);
+        continue;
+      }
+      const trunk = kind === 'alto' ? 6 + Math.floor(rand2(gx, gz, 6, seed) * 3) : kind === 'grande' ? 5 + Math.floor(rand2(gx, gz, 6, seed) * 2) : 4 + Math.floor(rand2(gx, gz, 6, seed) * 3);
+      for (let i = 1; i <= trunk; i++) put(x, y + i, z, B.Tronco, false);
+      const top = y + trunk;
+      if (kind === 'alto') {
+        // Copa estrecha y alargada
+        for (let dy = -3; dy <= 1; dy++) {
+          const rr = dy >= 0 ? (dy === 1 ? 0 : 1) : 1 + (dy === -2 ? 1 : 0);
+          for (let dx = -rr; dx <= rr; dx++) for (let dz = -rr; dz <= rr; dz++) {
+            if (rr > 0 && Math.abs(dx) === rr && Math.abs(dz) === rr) continue;
+            put(x + dx, top + dy, z + dz, B.Hojas, true);
+          }
+        }
+      } else {
+        const R = kind === 'grande' ? 3 : 2;
+        for (let dy = -2; dy <= 1; dy++) {
+          const rr = dy >= 0 ? R - 1 : R;
+          for (let dx = -rr; dx <= rr; dx++) for (let dz = -rr; dz <= rr; dz++) {
+            const corner = Math.abs(dx) === rr && Math.abs(dz) === rr;
+            if (corner && (dy === 1 || rand2(x + dx, z + dz, 20 + dy, seed) < 0.5)) continue;
+            if (kind === 'grande' && Math.hypot(dx, dz) > rr + 0.3) continue;
+            put(x + dx, top + dy, z + dz, B.Hojas, true);
+          }
+        }
+        if (kind === 'grande') for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (rand2(x + dx, z + dz, 30, seed) < 0.5) put(x + dx, top - 2, z + dz, B.Tronco, false); // ramas
       }
     }
+  // Hierba alta (más en las llanuras), para que el suelo no sea todo igual
+  for (let lx = 0; lx < CHUNK; lx++) for (let lz = 0; lz < CHUNK; lz++) {
+    const x = x0 + lx, z = z0 + lz, h = heights[lx * CHUNK + lz];
+    if (h + 1 >= H || c[idx(lx, h, lz)] !== B.Hierba || c[idx(lx, h + 1, lz)] !== B.Aire) continue;
+    const bio = biomes[lx * CHUNK + lz];
+    const patch = noise2(x / 9, z / 9, seed + 91);
+    const p = (bio === 'llanura' ? 0.16 : bio === 'bosque' ? 0.06 : 0.03) * (patch > 0.55 ? 2.2 : 0.5);
+    if (rand2(x, z, 40, seed) < p) c[idx(lx, h + 1, lz)] = B.HierbaAlta;
   }
   return c;
 }
@@ -346,7 +409,7 @@ export function spawnPoint(w: World): [number, number, number] {
   for (let r = 0; r < 400; r += 8) for (let a = 0; a < 8; a++) {
     const x = Math.round(Math.cos(a * Math.PI / 4) * r), z = Math.round(Math.sin(a * Math.PI / 4) * r);
     const t = w.top(x, z);
-    if (w.get(x, t, z) === B.Hierba && t < 75) return [x + 0.5, t + 1.01, z + 0.5];
+    if (w.get(x, t, z) === B.Hierba && t < 75 && w.get(x, t + 1, z) === B.Aire) return [x + 0.5, t + 1.01, z + 0.5];
     if (r === 0) break;
   }
   return [0.5, w.top(0, 0) + 1.01, 0.5];

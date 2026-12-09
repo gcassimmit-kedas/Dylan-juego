@@ -133,3 +133,32 @@ test('el servidor olvida los trozos lejos de todos los jugadores, no los de cerc
   assert.ok(w.hasChunk(0, 0) && w.hasChunk(125, 0));
   assert.equal(w.hasChunk(-250, 18), false);
 });
+
+test('árboles repartidos: nunca dos troncos pegados, y en las llanuras muchos menos que en el bosque', () => {
+  const w = generate(777);
+  const trunks: [number, number][] = [];
+  const cols: Record<string, number> = {}, trees: Record<string, number> = {};
+  for (let x = -160; x < 160; x++) for (let z = -160; z < 160; z++) {
+    const y = surfaceHeight(x, z, 777), bio = biomeAt(x, z, 777);
+    cols[bio] = (cols[bio] ?? 0) + 1;
+    if (w.get(x, y + 1, z) === B.Tronco && w.get(x, y, z) === B.Tierra) { trunks.push([x, z]); trees[bio] = (trees[bio] ?? 0) + 1; }
+  }
+  assert.ok(trunks.length > 50, `árboles: ${trunks.length}`);
+  for (let i = 0; i < trunks.length; i++) for (let j = i + 1; j < trunks.length; j++) {
+    const d = Math.max(Math.abs(trunks[i][0] - trunks[j][0]), Math.abs(trunks[i][1] - trunks[j][1]));
+    assert.ok(d >= 2, `troncos pegados en ${trunks[i]} y ${trunks[j]}`);
+  }
+  const dens = (b: string) => (trees[b] ?? 0) / (cols[b] ?? 1);
+  assert.ok(dens('bosque') > dens('llanura') * 5, `bosque ${dens('bosque').toFixed(4)} y llanura ${dens('llanura').toFixed(4)} árboles por casilla`);
+});
+
+test('hay llanuras grandes y planas', () => {
+  let best = Infinity;
+  for (let cx = -2000; cx <= 2000; cx += 97) for (let cz = -2000; cz <= 2000; cz += 89) {
+    if (biomeAt(cx, cz, 4242) !== 'llanura') continue;
+    let lo = Infinity, hi = -Infinity;
+    for (let x = cx; x < cx + 32; x += 2) for (let z = cz; z < cz + 32; z += 2) { const h = surfaceHeight(x, z, 4242); lo = Math.min(lo, h); hi = Math.max(hi, h); }
+    best = Math.min(best, hi - lo);
+  }
+  assert.ok(best <= 4, `la zona de 32 x 32 más plana sube y baja ${best} bloques`);
+});

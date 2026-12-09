@@ -234,6 +234,14 @@ Object.assign(PAINT, {
     const d = Math.hypot(x - 7.5, y - 7.5);
     return { c: shade([230, 226, 206], d < 3 ? 0.8 : Math.floor(d) % 3 === 0 ? 0.9 : 0.98 + r() * 0.03), h: d < 3 ? 0.2 : 0.8 };
   },
+  tallGrass: (x: number, y: number): Px => {
+    // Briznas de distintas alturas, más oscuras abajo
+    const blade = [3, 5, 6, 8, 10, 11, 13].indexOf(x);
+    if (blade < 0) return { c: [0, 0, 0], h: 0, a: 0 };
+    const top = [6, 3, 8, 2, 5, 9, 4][blade];
+    if (y < top) return { c: [0, 0, 0], h: 0, a: 0 };
+    return { c: mix([58, 104, 38], [118, 170, 70], 1 - (y - top) / (16 - top)), h: 1 };
+  },
   flowerRed: (x: number, y: number): Px => flower(x, y, [200, 40, 44], [250, 110, 100]),
   flowerYellow: (x: number, y: number): Px => flower(x, y, [240, 196, 30], [255, 236, 120]),
   flowerBlue: (x: number, y: number): Px => flower(x, y, [70, 110, 220], [150, 180, 255]),

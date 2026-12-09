@@ -601,7 +601,7 @@ function trySpawnAnimal(g: Game) {
   const a = g.rand() * Math.PI * 2, r = 18 + g.rand() * 14;
   const x = Math.floor(p.body.x + Math.cos(a) * r), z = Math.floor(p.body.z + Math.sin(a) * r);
   const y = g.world.top(x, z);
-  if (g.world.get(x, y, z) !== B.Hierba || g.world.get(x, y + 1, z) !== B.Aire || g.world.get(x, y + 2, z) !== B.Aire) return;
+  if (g.world.get(x, y, z) !== B.Hierba || isSolid(g.world.get(x, y + 1, z)) || isSolid(g.world.get(x, y + 2, z))) return;
   const kind = ANIMALS[Math.floor(g.rand() * ANIMALS.length)];
   // A veces en grupito
   const n = kind === 'gallina' ? 1 + Math.floor(g.rand() * 3) : 1 + Math.floor(g.rand() * 2);
