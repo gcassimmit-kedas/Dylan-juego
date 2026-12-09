@@ -176,6 +176,7 @@
   #btnSalirServ { width: 100%; margin-top: 10px; }
   .servEstado { font-size: 12px; color: rgba(255,255,255,0.7); margin: 0 0 10px; line-height: 1.45; }
   .campo { display: flex; align-items: center; gap: 8px; font-size: 12px; color: rgba(255,255,255,0.75); margin-bottom: 10px; }
+  #servidores mark { background: #ffc83d; color: #1b1d12; padding: 0 2px; }
   #servidores input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.25);
                       background: rgba(255,255,255,0.07); color: #fff; font: inherit; font-size: 13px; }
   .servFila { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 10px; margin-bottom: 6px;
@@ -281,7 +282,9 @@
 <div id="servidores" hidden>
   <div class="tHead"><b>Servidores</b><button id="btnServCerrar">Cerrar</button></div>
   <p class="servEstado" id="servEstado">Conectando…</p>
-  <label class="campo" for="apodo">Tu nombre <input id="apodo" maxlength="20" autocomplete="off"></label>
+  <label class="campo" for="apodo">Tu apodo <input id="apodo" maxlength="16" autocomplete="off" spellcheck="false"></label>
+  <p class="servEstado">Usa un apodo inventado, nunca tu nombre real: lo verán todos en la lista.</p>
+  <label class="campo" for="buscaAmigo">Buscar amigo <input id="buscaAmigo" type="search" autocomplete="off" spellcheck="false" placeholder="Escribe su apodo"></label>
   <div id="servLista"></div>
   <button id="btnSalirServ" hidden>Salir del servidor</button>
   <div class="codigo" id="codigoBox" hidden>
@@ -2625,15 +2628,31 @@ function pintarServidores() {
     : MP.estadoTxt;
   const lista = $('servLista');
   lista.innerHTML = '';
-  const servs = listaServidores();
+  const todos = listaServidores();
   if (!enLinea) return;
+  // Buscar a un amigo por su apodo: solo los servidores donde está (se busca aquí, en el aparato)
+  const plegar = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const q = plegar($('buscaAmigo').value.trim());
+  const servs = q ? todos.filter(sv => sv.jug.some(n => plegar(n).includes(q))) : todos;
+  if (q && !servs.length) {
+    const p = document.createElement('p'); p.className = 'servEstado';
+    p.textContent = 'Nadie con el apodo «' + $('buscaAmigo').value.trim() + '» está jugando ahora. Pídele que entre en un servidor.';
+    lista.appendChild(p);
+  }
   for (const sv of servs) {
     const fila = document.createElement('div');
     fila.className = 'servFila' + (sv.id === MP.servidor ? ' actual' : '');
     const info = document.createElement('div'); info.className = 'info';
     const nom = document.createElement('div'); nom.className = 'nom'; nom.textContent = nombreServidor(sv.id);
     const jug = document.createElement('div'); jug.className = 'jug';
-    jug.textContent = sv.jug.length ? sv.jug.length + '/' + MAX_JUGADORES + ' · ' + sv.jug.join(', ') : 'Vacío · 0/' + MAX_JUGADORES;
+    if (!sv.jug.length) jug.textContent = 'Vacío · 0/' + MAX_JUGADORES;
+    else {
+      jug.append(sv.jug.length + '/' + MAX_JUGADORES + (sv.jug.length === 1 ? ' jugador · ' : ' jugadores · '));
+      sv.jug.forEach((n, k) => {
+        if (k) jug.append(', ');
+        if (q && plegar(n).includes(q)) { const mk = document.createElement('mark'); mk.textContent = n; jug.append(mk); } else jug.append(n);
+      });
+    }
     info.append(nom, jug);
     const b = document.createElement('button');
     const lleno = sv.jug.length >= MAX_JUGADORES && sv.id !== MP.servidor;
@@ -2917,8 +2936,9 @@ function actualizarMultijugador(dt, t) {
 $('btnServ').addEventListener('click', e => { e.stopPropagation(); if ($('servidores').hidden) abrirServidores(); else cerrarServidores(); });
 $('btnServCerrar').addEventListener('click', e => { e.stopPropagation(); cerrarServidores(); });
 $('btnSalirServ').addEventListener('click', e => { e.stopPropagation(); salirServidor(false); });
+$('buscaAmigo').addEventListener('input', () => pintarServidores());
 $('apodo').addEventListener('change', () => {
-  apodo = $('apodo').value.trim().slice(0, 20) || apodo;
+  apodo = $('apodo').value.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 16) || apodo;
   $('apodo').value = apodo;
   try { localStorage.setItem('brasas_apodo', apodo); } catch (e) {}
   if (MP.room) MP.room.presence(lobbyPresencia()).catch(() => {});

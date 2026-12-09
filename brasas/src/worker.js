@@ -3,6 +3,7 @@
 //   - crea cuentas sin registro (uid + token; en D1 solo se guarda el hash del token),
 //   - guarda documentos JSON en D1 (/api/db/...),
 //   - abre las salas en tiempo real (/api/room/<nombre>), una instancia del Durable Object "Sala" por sala.
+import { checkName } from '../../src/shooter/moderation.ts';
 import { DurableObject } from 'cloudflare:workers';
 
 // Salas que existen. "lobby" es la lista global; el resto son los servidores del juego.
@@ -162,6 +163,9 @@ export default {
   },
 };
 
+/** Número estable a partir de un texto (para el apodo automático de quien escribió uno no permitido). */
+function hashTxt(t) { let h = 7; for (const ch of String(t)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; }
+
 // ------------------------------------------------------------------ Durable Object: una sala
 // Usa la API de hibernación: con la sala tranquila, el objeto se descarga de memoria y los sockets siguen abiertos.
 // Lo de cada jugador (peer, uid y presencia si cabe) va en el "attachment" del socket, que sobrevive a la hibernación.
@@ -238,7 +242,9 @@ export class Sala extends DurableObject {
       const nueva = Object.assign({}, s.pres), parche = {};
       for (const k of Object.keys(m.d).slice(0, 64)) {
         if (k.length > 64) continue;
-        const v = m.d[k];
+        let v = m.d[k];
+        // El apodo pasa por el mismo filtro de palabras que Bloques (src/shooter/moderation.ts); si no vale, uno automático
+        if (k === 'nom' && v !== null) { const c = checkName(v); v = c.ok ? c.name : 'Jugador ' + (100 + (hashTxt(s.peer) % 900)); }
         if (v === null) { delete nueva[k]; parche[k] = null; } else { nueva[k] = v; parche[k] = v; }
       }
       if (bytes(JSON.stringify(nueva)) > MAX_PRESENCIA) { this.enviar(ws, { t: 'err', code: 'too_big' }); return; }

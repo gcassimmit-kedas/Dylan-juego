@@ -31,6 +31,7 @@ El juego se escribió para la API `window.claude.use('room' | 'db' | 'user')`. `
 - Documentos: `servidores/<uno de los 8 servidores>` lo leen y escriben todos los jugadores con cuenta. `data/users/<uid>/<id>` solo lo lee y escribe el dueño de ese uid (403 para cualquier otro). Máximo 8 KB por documento (400 si se pasa) y 50 documentos por jugador. Cualquier otra ruta da 403.
 - Salas: solo existen las 9 de la lista. Como mucho 10 jugadores por servidor (300 en el lobby); el 11º recibe `full` y el juego ya lo muestra como "Lleno". Hay un límite de 25 mensajes por segundo por conexión, con ráfagas de hasta 50; si se descartan más de 200 mensajes, se cierra el socket. Los mensajes pueden ocupar hasta 8 KB y la presencia hasta 4 KB. Un socket que pasa 60 s sin enviar nada, ni el latido de cada 20 s, se cierra.
 - Nada se ejecuta ni se inserta como HTML. Los nombres viajan como texto y el juego los pinta con `textContent` y en un canvas.
+- El apodo (`nom` de la presencia) pasa en el Worker por el filtro de `../src/shooter/moderation.ts` (2 a 16 letras, sin palabras ofensivas); si no vale, el Worker pone uno automático. La lista de servidores tiene un buscador de amigos por apodo, que busca en el propio aparato.
 - No hay secretos en el repositorio ni hacen falta variables secretas.
 
 ## Probar en local
