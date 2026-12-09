@@ -11,11 +11,12 @@ export const I = {
   Tinte: 150,
   /** Huevos de generación (solo en modo creativo; no se fabrican): 170-176. */
   Huevo: 170,
+  Cuenco: 300, SopaSetas: 301, ManzanaDorada: 302, Papel: 303, Libro: 304, Tijeras: 305, Lapislazuli: 306, Polvora: 307, Mechero: 308,
 } as const;
 /** Comida: cuánto quita el hambre (en medios muslos, de 20). */
 export const FOOD: Partial<Record<number, number>> = {
   105: 4, 106: 2, 107: 8, [I.CerdoCrudo]: 3, [I.CerdoAsado]: 8, [I.FileteCrudo]: 3, [I.Filete]: 8,
-  [I.PolloCrudo]: 2, [I.PolloAsado]: 6, [I.CorderoCrudo]: 2, [I.CorderoAsado]: 6,
+  [I.PolloCrudo]: 2, [I.PolloAsado]: 6, [I.CorderoCrudo]: 2, [I.CorderoAsado]: 6, [I.SopaSetas]: 6, [I.ManzanaDorada]: 8,
 };
 export type ToolType = 'pico' | 'hacha' | 'pala' | 'espada';
 export const TOOL_TYPES: ToolType[] = ['pico', 'hacha', 'pala', 'espada'];
@@ -54,7 +55,10 @@ const ARMOR_NAME: Record<ArmorPiece, string> = { casco: 'Casco', peto: 'Peto', p
 const SPEED = [1, 2, 4, 6, 8]; // a mano, madera, piedra, hierro, diamante
 
 export const ITEMS = new Map<number, ItemDef>();
-BLOCKS.forEach((b, id) => { if (id !== B.Aire && id !== B.RocaBase && id !== B.HornoEncendido) ITEMS.set(id, { id, name: b.name, stack: 64, block: id }); });
+BLOCKS.forEach((b, id) => {
+  if (b.name && id !== B.Aire && id !== B.RocaBase && id !== B.HornoEncendido && id !== B.TNTEncendida)
+    ITEMS.set(id, { id, name: b.name, stack: 64, block: id, creativeOnly: id === B.Generador || undefined });
+});
 for (const [id, name] of [[I.Palo, 'Palo'], [I.Carbon, 'Carbón'], [I.LingoteHierro, 'Lingote de hierro'], [I.LingoteOro, 'Lingote de oro'], [I.Diamante, 'Diamante'],
   [I.Manzana, 'Manzana'], [I.CarnePodrida, 'Carne podrida'], [I.CarneAsada, 'Carne asada'], [I.Esmeralda, 'Esmeralda'], [I.Pedernal, 'Pedernal'],
   [I.Flecha, 'Flecha'], [I.Pluma, 'Pluma'], [I.Cuero, 'Cuero'], [I.CerdoCrudo, 'Chuleta de cerdo cruda'], [I.CerdoAsado, 'Chuleta de cerdo asada'],
@@ -63,6 +67,9 @@ for (const [id, name] of [[I.Palo, 'Palo'], [I.Carbon, 'Carbón'], [I.LingoteHie
   [I.BolaArcilla, 'Bola de arcilla']] as const)
   ITEMS.set(id, { id, name, stack: 64 });
 ITEMS.set(I.Arco, { id: I.Arco, name: 'Arco', stack: 1 });
+for (const [id, name, stack] of [[I.Cuenco, 'Cuenco', 64], [I.SopaSetas, 'Sopa de setas', 1], [I.ManzanaDorada, 'Manzana dorada', 64], [I.Papel, 'Papel', 64],
+  [I.Libro, 'Libro', 64], [I.Tijeras, 'Tijeras', 1], [I.Lapislazuli, 'Lapislázuli', 64], [I.Polvora, 'Pólvora', 64], [I.Mechero, 'Mechero', 1]] as const)
+  ITEMS.set(id, { id, name, stack });
 COLORES.forEach((c, i) => ITEMS.set(I.Tinte + i, { id: I.Tinte + i, name: i === 0 ? 'Harina de hueso' : `Tinte ${c.name}`, stack: 64 }));
 EGG_MOBS.forEach((m, i) => ITEMS.set(I.Huevo + i, { id: I.Huevo + i, name: `Huevo de ${EGG_NAME[i]}`, stack: 64, egg: m, creativeOnly: true }));
 for (const type of TOOL_TYPES) {
@@ -92,6 +99,7 @@ export function armorReduce(dmg: number, armor: Slot[]): number {
 export function breakTime(block: number, held: number | null): number {
   const def = BLOCKS[block];
   if (!def || !Number.isFinite(def.hardness)) return Infinity;
+  if (held === I.Tijeras && SHEARS.has(block)) return 0.2; // las tijeras cortan hojas, telarañas y lana enseguida
   const tool = held !== null ? ITEMS.get(held)?.tool : undefined;
   const right = !!tool && tool.type === def.tool;
   const canHarvest = def.needs === 0 || (right && tool!.type === 'pico' && tool!.tier >= def.needs);
@@ -101,10 +109,13 @@ export function breakTime(block: number, held: number | null): number {
 /** Qué suelta un bloque al romperlo con lo que se lleva (null = nada). */
 export function dropOf(block: number, held: number | null): number | null {
   const def = BLOCKS[block];
+  if (held === I.Tijeras && (block === B.Hojas || block === B.Telarana)) return block; // con tijeras se guardan enteras
   const tool = held !== null ? ITEMS.get(held)?.tool : undefined;
   if (def.needs > 0 && !(tool && tool.type === 'pico' && tool.tier >= def.needs)) return null;
   return def.drop === undefined ? block : def.drop;
 }
+/** Lo que cortan las tijeras. */
+const SHEARS = new Set<number>([B.Hojas, B.Telarana, ...COLORES.map((_, i) => B.Lana + i)]);
 /** Daño de un golpe (en medios corazones) según lo que se lleva. */
 export function attackDamage(held: number | null): number {
   const tool = held !== null ? ITEMS.get(held)?.tool : undefined;
@@ -153,6 +164,7 @@ const MEZCLAS: [number, number, number][] = [
 const MATERIAL_BLOCKS: [number, number, string][] = [
   [B.BloqueHierro, I.LingoteHierro, 'hierro'], [B.BloqueOro, I.LingoteOro, 'oro'], [B.BloqueDiamante, I.Diamante, 'diamante'],
   [B.BloqueEsmeralda, I.Esmeralda, 'esmeralda'], [B.BloqueCarbon, I.Carbon, 'carbon'], [B.BloqueHueso, T(0), 'hueso'],
+  [B.BloqueLapislazuli, I.Lapislazuli, 'lapislazuli'],
 ];
 
 export const RECIPES: Recipe[] = [
@@ -164,6 +176,12 @@ export const RECIPES: Recipe[] = [
   shaped('horno', B.Horno, 1, 'basico', ['XXX', 'X X', 'XXX'], { X: B.Adoquin }),
   shaped('cofre', B.Cofre, 1, 'basico', ['XXX', 'X X', 'XXX'], { X: B.Tablas }),
   shaped('farol', B.Farol, 1, 'basico', [' I ', 'ITI', ' I '], { I: I.LingoteHierro, T: B.Antorcha }),
+  shaped('cuencos', I.Cuenco, 4, 'basico', ['X X', ' X '], { X: B.Tablas }),
+  shapeless('sopa-setas', I.SopaSetas, 1, 'basico', [B.SetaRoja, B.SetaMarron, I.Cuenco]),
+  shaped('manzana-dorada', I.ManzanaDorada, 1, 'basico', ['OOO', 'OMO', 'OOO'], { O: I.LingoteOro, M: I.Manzana }),
+  shaped('papel', I.Papel, 3, 'basico', ['CCC'], { C: B.Cana }),
+  shapeless('libro', I.Libro, 1, 'basico', [I.Papel, I.Papel, I.Papel, I.Cuero]),
+  shaped('tijeras', I.Tijeras, 1, 'herramientas', [' X', 'X '], { X: I.LingoteHierro }),
   // Herramientas (madera, piedra, hierro, diamante y oro)
   ...([...TIERS, 'oro'] as ToolMat[]).flatMap((tier) => TOOL_TYPES.map((type) =>
     shaped(`${type}-${tier}`, toolId(type, tier), 1, 'herramientas', TOOL_SHAPE[type], { X: TOOL_MAT[tier], '|': P_ }))),
@@ -173,6 +191,8 @@ export const RECIPES: Recipe[] = [
   // Arco y flechas
   shaped('arco', I.Arco, 1, 'combate', [' |S', '| S', ' |S'], { '|': P_, S: I.Cuerda }),
   shaped('flechas', I.Flecha, 4, 'combate', ['P', '|', 'F'], { P: I.Pedernal, '|': P_, F: I.Pluma }),
+  shapeless('mechero', I.Mechero, 1, 'combate', [I.LingoteHierro, I.Pedernal]),
+  shaped('tnt', B.TNT, 1, 'combate', ['PAP', 'APA', 'PAP'], { P: I.Polvora, A: B.Arena }),
   // Bloques de construcción
   ...MATERIAL_BLOCKS.flatMap(([blk, item, name]) => [
     shaped(`bloque-${name}`, blk, 1, 'bloques', ['XXX', 'XXX', 'XXX'], { X: item }),
@@ -185,10 +205,15 @@ export const RECIPES: Recipe[] = [
   shaped('arenisca', B.Arenisca, 1, 'bloques', ['XX', 'XX'], { X: B.Arena }),
   shaped('arenisca-cincelada', B.AreniscaCincelada, 1, 'bloques', ['X', 'X'], { X: B.Arenisca }),
   shaped('lana-cuerda', B.Lana, 1, 'bloques', ['XX', 'XX'], { X: I.Cuerda }),
+  shaped('libreria', B.Libreria, 1, 'bloques', ['TTT', 'LLL', 'TTT'], { T: B.Tablas, L: I.Libro }),
+  shaped('farol-calabaza', B.FarolCalabaza, 1, 'bloques', ['C', 'A'], { C: B.Calabaza, A: B.Antorcha }),
+  shaped('piedra-luminosa', B.PiedraLuminosa, 1, 'bloques', [' A ', 'AVA', ' A '], { A: B.Antorcha, V: B.Vidrio }),
+  shapeless('adoquin-musgoso', B.AdoquinMusgoso, 1, 'bloques', [B.Adoquin, B.Hojas]),
   // Tintes: de flores, hueso y carbón, y mezclando
   shapeless('tinte-rojo', T(14), 1, 'colores', [B.Rosa]),
   shapeless('tinte-amarillo', T(4), 1, 'colores', [B.DienteLeon]),
   shapeless('tinte-azul', T(11), 1, 'colores', [B.Aciano]),
+  shapeless('tinte-azul-lapislazuli', T(11), 1, 'colores', [I.Lapislazuli]),
   shapeless('harina-hueso', T(0), 3, 'colores', [I.Hueso]),
   shapeless('tinte-negro', T(15), 1, 'colores', [I.Carbon, I.Carbon]),
   ...MEZCLAS.map(([out, a, b]) => shapeless(`tinte-${out}`, T(out), 2, 'colores', [T(a), T(b)])),
@@ -252,7 +277,7 @@ export const SMELT: Partial<Record<number, number>> = {
 };
 /** Combustible: segundos que arde cada unidad. */
 export const FUEL: Partial<Record<number, number>> = {
-  [I.Carbon]: 80, [B.Tronco]: 15, [B.Tablas]: 15, [B.Mesa]: 15, [B.Cofre]: 15, [I.Palo]: 5, [B.BloqueCarbon]: 720,
+  [I.Carbon]: 80, [B.Tronco]: 15, [B.Tablas]: 15, [B.Mesa]: 15, [B.Cofre]: 15, [I.Palo]: 5, [B.BloqueCarbon]: 720, [B.Libreria]: 15, [I.Cuenco]: 5,
 };
 export const SMELT_SECONDS = 8;
 

@@ -14,6 +14,10 @@ export const B = {
   /** Familias de 16 colores (en el orden de COLORES): lana 40-55, terracota teñida 56-71, vidrio teñido 72-87. */
   Lana: 40, TerracotaColor: 56, VidrioColor: 72,
   PiedraLisa: 88, LadrillosAgrietados: 89, LadrillosCincelados: 90, BloqueHueso: 91, HierbaAlta: 92,
+  SetaRoja: 93, SetaMarron: 94, Cana: 95, Libreria: 96, Calabaza: 97, FarolCalabaza: 98, Obsidiana: 99,
+  /** Del 100 al 199 son objetos (no bloques); los bloques siguen en el 200. */
+  PiedraLuminosa: 200, Hielo: 201, AdoquinMusgoso: 202, Lapislazuli: 203, BloqueLapislazuli: 204, Telarana: 205, Generador: 206,
+  TNT: 207, TNTEncendida: 208,
 } as const;
 /** Los 16 colores de lanas, tintes, terracota y vidrio (el índice se suma al primer bloque de cada familia). */
 export const COLORES: { name: string; rgb: [number, number, number] }[] = [
@@ -32,9 +36,11 @@ export type Tex =
   | 'glass' | 'brick' | 'stoneBricks' | 'sandstone' | 'sandstoneTop' | 'sandstoneSmooth' | 'sandstoneCarved' | 'lantern'
   | 'metal' | 'gold' | 'blockDiamond' | 'blockEmerald' | 'blockCoal' | 'clay' | 'terracotta' | 'flowerRed' | 'flowerYellow' | 'flowerBlue'
   | 'smoothStone' | 'crackedBricks' | 'carvedBricks' | 'boneSide' | 'boneTop' | 'tallGrass'
+  | 'mushRed' | 'mushBrown' | 'cane' | 'bookshelf' | 'pumpkinTop' | 'pumpkinSide' | 'pumpkinFace' | 'obsidian'
+  | 'glowstone' | 'ice' | 'mossy' | 'oreLapis' | 'blockLapis' | 'cobweb' | 'spawner' | 'tntSide' | 'tntTop' | 'tntBottom' | 'tntLit'
   | `wool${number}` | `terra${number}` | `glassC${number}`;
 /** Herramienta que va mejor para cada bloque. */
-export type ToolKind = 'pico' | 'hacha' | 'pala' | null;
+export type ToolKind = 'pico' | 'hacha' | 'pala' | 'espada' | null;
 
 export interface BlockDef {
   name: string;
@@ -107,7 +113,27 @@ export const BLOCKS: BlockDef[] = [
   D('Ladrillos de piedra cincelados', 1.5, 'pico', 'carvedBricks', { needs: 1 }),
   D('Bloque de hueso', 2, 'pico', ['boneTop', 'boneSide', 'boneTop'], { needs: 1 }),
   D('Hierba alta', 0, null, 'tallGrass', { solid: false, see: true, cross: true, drop: null }),
+  D('Seta roja', 0, null, 'mushRed', { solid: false, see: true, cross: true }),
+  D('Seta marrón', 0, null, 'mushBrown', { solid: false, see: true, cross: true }),
+  D('Caña de azúcar', 0, null, 'cane', { solid: false, see: true, cross: true }),
+  D('Librería', 1.5, 'hacha', ['planks', 'bookshelf', 'planks']),
+  D('Calabaza', 1, 'hacha', ['pumpkinTop', 'pumpkinSide', 'pumpkinTop']),
+  D('Farol de calabaza', 1, 'hacha', ['pumpkinTop', 'pumpkinFace', 'pumpkinTop'], { light: 1 }),
+  D('Obsidiana', 33, 'pico', 'obsidian', { needs: 4 }),
 ];
+// Del 100 al 199 no hay bloques (son los números de los objetos): huecos sin nombre que nunca aparecen en el mundo
+while (BLOCKS.length < 200) BLOCKS.push(D('', 0, null, 'stone', { solid: false, see: true, drop: null }));
+BLOCKS.push(
+  D('Piedra luminosa', 0.3, null, 'glowstone', { light: 1 }),
+  D('Hielo', 0.5, 'pico', 'ice', { see: true, drop: null }),
+  D('Adoquín musgoso', 2, 'pico', 'mossy', { needs: 1 }),
+  D('Mineral de lapislázuli', 3, 'pico', 'oreLapis', { needs: 2, drop: 306 }), // suelta lapislázuli
+  D('Bloque de lapislázuli', 3, 'pico', 'blockLapis', { needs: 2 }),
+  D('Telaraña', 4, 'espada' as ToolKind, 'cobweb', { solid: false, see: true, cross: true, drop: 140 }), // suelta cuerda
+  D('Generador de monstruos', 5, 'pico', 'spawner', { see: true, needs: 1, drop: null }),
+  D('TNT', 0, null, ['tntTop', 'tntSide', 'tntBottom']),
+  D('TNT encendida', 0, null, ['tntLit', 'tntLit', 'tntLit'], { light: 1, drop: null }),
+);
 /** Bloques que se usan (se abren) en vez de colocar algo encima. */
 export const USABLE = new Set<number>([B.Mesa, B.Horno, B.HornoEncendido, B.Cofre]);
 export const lightOf = (b: number) => BLOCKS[b]?.light ?? 0;
@@ -159,7 +185,7 @@ export const H = 112;
 export const LIMIT = 30000;
 const CH_SIZE = CHUNK * CHUNK * H;
 /** Plantas que un árbol puede pisar al crecer (flores, hierba alta). */
-const CROSS_GEN = new Set<number>([37, 38, 39, 92]);
+const CROSS_GEN = new Set<number>([37, 38, 39, 92, 93, 94, 95]);
 
 /** Número único de una casilla del mundo (sirve de clave para guardar cambios). */
 export const key = (x: number, y: number, z: number) => ((x + 32768) * 65536 + (z + 32768)) * 128 + y;
@@ -234,7 +260,7 @@ export function generateChunk(seed: number, cx: number, cz: number): Uint8Array 
   }
   // Minerales en vetas, por profundidad: carbón arriba, hierro y oro más abajo, diamante y esmeralda en lo más hondo.
   const ORES: [number, number, number, number][] = [ // bloque, altura máxima, probabilidad de veta, tamaño
-    [B.Carbon, 100, 0.0045, 7], [B.Hierro, 64, 0.0035, 5], [B.Oro, 32, 0.0016, 4], [B.Diamante, 16, 0.0012, 4], [B.Esmeralda, 22, 0.0006, 2], [B.Grava, 70, 0.0015, 9],
+    [B.Carbon, 100, 0.0045, 7], [B.Hierro, 64, 0.0035, 5], [B.Oro, 32, 0.0016, 4], [B.Diamante, 16, 0.0012, 4], [B.Esmeralda, 22, 0.0006, 2], [B.Lapislazuli, 30, 0.0011, 4], [B.Obsidiana, 9, 0.0007, 5], [B.Grava, 70, 0.0015, 9],
   ];
   for (let lx = 0; lx < CHUNK; lx++) for (let lz = 0; lz < CHUNK; lz++) for (let y = 3; y < H; y++) {
     if (c[idx(lx, y, lz)] !== B.Piedra) continue;
@@ -331,6 +357,30 @@ export function generateChunk(seed: number, cx: number, cz: number): Uint8Array 
     const patch = noise2(x / 9, z / 9, seed + 91);
     const p = (bio === 'llanura' ? 0.16 : bio === 'bosque' ? 0.06 : 0.03) * (patch > 0.55 ? 2.2 : 0.5);
     if (rand2(x, z, 40, seed) < p) c[idx(lx, h + 1, lz)] = B.HierbaAlta;
+  }
+  // Plantas sueltas: setas a la sombra del bosque, calabazas en las llanuras, cañas de azúcar en el desierto y hielo en las cumbres
+  for (let lx = 0; lx < CHUNK; lx++) for (let lz = 0; lz < CHUNK; lz++) {
+    const x = x0 + lx, z = z0 + lz, h = heights[lx * CHUNK + lz];
+    if (h + 3 >= H) continue;
+    const ground = c[idx(lx, h, lz)], free = c[idx(lx, h + 1, lz)] === B.Aire, bio = biomes[lx * CHUNK + lz], r = rand2(x, z, 120, seed);
+    if (ground === B.PiedraNevada && r < 0.1) { c[idx(lx, h, lz)] = B.Hielo; continue; }
+    if (!free) continue;
+    if (ground === B.Hierba && bio === 'bosque' && r < 0.012) c[idx(lx, h + 1, lz)] = rand2(x, z, 121, seed) < 0.5 ? B.SetaRoja : B.SetaMarron;
+    else if (ground === B.Hierba && bio === 'llanura' && r < 0.0035) c[idx(lx, h + 1, lz)] = B.Calabaza;
+    else if (ground === B.Arena && r < 0.006) {
+      const tall = 1 + Math.floor(rand2(x, z, 122, seed) * 3);
+      for (let k = 1; k <= tall; k++) c[idx(lx, h + k, lz)] = B.Cana;
+    }
+  }
+  // En las cuevas: setas en el suelo y telarañas en los rincones
+  for (let lx = 0; lx < CHUNK; lx++) for (let lz = 0; lz < CHUNK; lz++) {
+    const x = x0 + lx, z = z0 + lz, h = heights[lx * CHUNK + lz];
+    for (let y = 4; y < Math.min(h - 6, 50); y++) {
+      if (c[idx(lx, y, lz)] !== B.Aire) continue;
+      const r = hash3(x, y, z, seed + 130);
+      if (r < 0.004 && c[idx(lx, y - 1, lz)] === B.Piedra) c[idx(lx, y, lz)] = r < 0.002 ? B.SetaMarron : B.SetaRoja;
+      else if (r > 0.996 && c[idx(lx, y + 1, lz)] === B.Piedra) c[idx(lx, y, lz)] = B.Telarana;
+    }
   }
   return c;
 }

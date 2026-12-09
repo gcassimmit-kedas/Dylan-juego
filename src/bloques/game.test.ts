@@ -585,3 +585,135 @@ test('creativo: coger un objeto lo pone en la barra rápida y lo elige; si ya es
   assert.ok(creativeGive(g, 'p1', I.Diamante));
   assert.equal(p.inv[4]?.id, I.Diamante, 'con la barra llena, sustituye la de la mano');
 });
+
+// ---------- Primera tanda de objetos nuevos ----------
+import { TNT_FUSE, movePlayer } from './game.ts';
+import { dropOf, ITEMS as ITM } from './items.ts';
+import { BLOCKS as BLK, generateChunk as genChunk, H as HH, CHUNK as CK } from './voxel.ts';
+const holdNew = (p: Player, id: number, n = 1) => { p.inv.fill(null); addItem(p.inv, id, n); p.sel = 0; };
+
+test('TNT: el mechero la enciende, a los 3 s explota, abre un hoyo y daña a quien está cerca', () => {
+  const { g, p } = flatGame();
+  g.world.set(24, 11, 20, B.TNT);
+  g.world.set(24, 9, 20, B.Obsidiana); // la obsidiana aguanta
+  holdNew(p, It.Mechero);
+  lookAt(p, 24, 11, 20, false);
+  assert.ok(place(g, 'p1'));
+  assert.equal(g.world.get(24, 11, 20), B.TNTEncendida);
+  run(g, TNT_FUSE - 0.5);
+  assert.equal(g.world.get(24, 10, 20), B.Piedra, 'antes de tiempo no pasa nada');
+  run(g, 0.7);
+  assert.equal(g.world.get(24, 11, 20), B.Aire);
+  assert.equal(g.world.get(24, 10, 20), B.Aire, 'rompe la piedra de debajo');
+  assert.equal(g.world.get(24, 9, 20), B.Obsidiana);
+  assert.ok(p.hp < MAX_HP, 'hace daño de cerca');
+  assert.equal(countInv(p.inv, It.Mechero), 1, 'el mechero no se gasta');
+});
+
+test('TNT: una explosión enciende la TNT de al lado (reacción en cadena)', () => {
+  const { g, p } = flatGame();
+  p.body.x = 60.5; // lejos
+  g.world.set(24, 11, 20, B.TNT); g.world.set(26, 11, 20, B.TNT); g.world.set(32, 11, 20, B.TNT);
+  holdNew(p, It.Mechero);
+  Object.assign(p.body, { x: 22.5 });
+  lookAt(p, 24, 11, 20, false);
+  assert.ok(place(g, 'p1'));
+  Object.assign(p.body, { x: 60.5 });
+  run(g, TNT_FUSE + 1.5);
+  assert.equal(g.world.get(26, 11, 20), B.Aire, 'la de al lado también estalla');
+  assert.equal(g.world.get(32, 11, 20), B.TNT, 'la lejana sigue entera');
+});
+
+test('mechero: sin TNT delante no hace nada', () => {
+  const { g, p } = flatGame();
+  holdNew(p, It.Mechero);
+  lookAt(p, 22, 10, 20, false);
+  assert.equal(place(g, 'p1'), false);
+  assert.equal(g.world.get(22, 10, 20), B.Piedra);
+});
+
+test('sopa de setas: alimenta y deja el cuenco; manzana dorada cura cuatro corazones', () => {
+  const { g, p } = flatGame();
+  p.hp = 4;
+  holdNew(p, It.SopaSetas);
+  assert.ok(place(g, 'p1'));
+  assert.equal(countInv(p.inv, It.SopaSetas), 0);
+  assert.equal(countInv(p.inv, It.Cuenco), 1);
+  p.hp = 4;
+  holdNew(p, It.ManzanaDorada);
+  assert.ok(place(g, 'p1'));
+  assert.ok(p.hp >= 12, `cura mucho (${p.hp})`);
+});
+
+test('tijeras: cortan hojas al momento y se guardan enteras; la telaraña suelta cuerda', () => {
+  const tij = It.Tijeras;
+  assert.ok(breakTime(B.Hojas, tij) < 0.3);
+  assert.equal(dropOf(B.Hojas, tij), B.Hojas);
+  assert.equal(dropOf(B.Hojas, null), null);
+  assert.equal(dropOf(B.Telarana, null), It.Cuerda);
+  assert.equal(dropOf(B.Telarana, tij), B.Telarana);
+  assert.ok(breakTime(B.Telarana, tId('espada', 'hierro')) < breakTime(B.Telarana, null), 'la espada corta la telaraña antes');
+});
+
+test('lapislázuli: con pico de piedra suelta varios de golpe', () => {
+  const { g, p } = flatGame();
+  g.world.set(22, 11, 20, B.Lapislazuli);
+  holdNew(p, tId('pico', 'piedra'));
+  lookAt(p, 22, 11, 20);
+  run(g, 3);
+  assert.equal(g.world.get(22, 11, 20), B.Aire);
+  assert.ok(countInv(p.inv, It.Lapislazuli) >= 3);
+});
+
+test('obsidiana: solo la mina un pico de diamante', () => {
+  assert.equal(dropOf(B.Obsidiana, tId('pico', 'hierro')), null);
+  assert.equal(dropOf(B.Obsidiana, tId('pico', 'diamante')), B.Obsidiana);
+});
+
+test('telaraña: quien está dentro anda muy despacio', () => {
+  const { g, p } = flatGame();
+  const go = () => { const x0 = p.body.x; for (let i = 0; i < 20; i++) movePlayer(g, p, { ...IDLE, mx: 1, mz: 0, yaw: 0 }, 1 / 20); return Math.abs(p.body.x - x0); };
+  const free = go();
+  Object.assign(p.body, { x: 20.5, z: 20.5 });
+  for (let x = 18; x < 26; x++) g.world.set(x, 11, 20, B.Telarana);
+  const web = go();
+  assert.ok(web < free * 0.4, `libre ${free.toFixed(2)}, en telaraña ${web.toFixed(2)}`);
+});
+
+test('caña de azúcar: se pone sobre arena y se apila; las setas en cualquier suelo', () => {
+  const { g, p } = flatGame();
+  g.world.set(22, 10, 20, B.Arena);
+  holdNew(p, B.Cana, 3);
+  lookAt(p, 22, 10, 20, false);
+  assert.ok(place(g, 'p1'));
+  assert.equal(g.world.get(22, 11, 20), B.Cana);
+  Object.assign(p.body, { x: 22.5, z: 21.5 }); // justo al lado, para apuntar a la parte de arriba
+  lookAt(p, 22, 11, 20, false);
+  assert.ok(place(g, 'p1'));
+  assert.equal(g.world.get(22, 12, 20), B.Cana);
+  holdNew(p, B.SetaRoja);
+  lookAt(p, 21, 10, 21, false);
+  assert.ok(place(g, 'p1'));
+  assert.equal(g.world.get(21, 11, 21), B.SetaRoja, 'sobre la piedra');
+});
+
+test('bloques nuevos: tienen número de bloque (menos de 100 o desde 200) y los huecos no son objetos', () => {
+  for (let id = 100; id < 200; id++) assert.equal(ITM.get(id)?.block, undefined, `el ${id} no es un bloque`);
+  for (const id of [B.TNT, B.PiedraLuminosa, B.Telarana, B.Calabaza]) assert.equal(ITM.get(id)?.block, id);
+  assert.equal(ITM.get(B.TNTEncendida), undefined, 'la TNT encendida no se coge');
+  assert.ok(ITM.get(B.Generador)?.creativeOnly);
+  assert.ok(BLK.length <= 256, 'caben en un byte');
+});
+
+test('generación: aparecen setas, calabazas o cañas, telarañas, lapislázuli y obsidiana', () => {
+  const seen = new Set<number>();
+  for (let cx = -6; cx < 6; cx++) for (let cz = -6; cz < 6; cz++) { const c = genChunk(4242, cx, cz); for (let i = 0; i < c.length; i++) seen.add(c[i]); }
+  for (const b of [B.SetaRoja, B.SetaMarron, B.Telarana, B.Lapislazuli, B.Obsidiana]) assert.ok(seen.has(b), `${BLK[b].name}`);
+  assert.ok(seen.has(B.Calabaza) || seen.has(B.Cana), 'plantas de llanura o desierto');
+  void HH; void CK;
+});
+
+test('recetas nuevas: TNT, mechero, libro, librería, sopa y manzana dorada se pueden fabricar', () => {
+  for (const id of ['tnt', 'mechero', 'libro', 'libreria', 'sopa-setas', 'manzana-dorada', 'papel', 'tijeras', 'farol-calabaza', 'cuencos'])
+    assert.ok(RECIPES.some((r) => r.id === id), id);
+});

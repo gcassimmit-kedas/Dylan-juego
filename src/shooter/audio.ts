@@ -39,4 +39,6 @@ export const sfx = {
   pickup() { tone(660, 0.08, 'sine', 0.1); setTimeout(() => tone(990, 0.12, 'sine', 0.1), 70); },
   wave() { tone(440, 0.15, 'triangle', 0.1); setTimeout(() => tone(660, 0.25, 'triangle', 0.1), 130); },
   gameover() { tone(330, 0.6, 'sawtooth', 0.12, 0.25); },
+  fuse() { noise(0.5, 0.05); },
+  boom() { noise(0.7, 0.32); tone(70, 0.6, 'sine', 0.25, 0.3); },
 };

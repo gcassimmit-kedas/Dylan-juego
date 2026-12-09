@@ -67,7 +67,8 @@ export type GEvent =
   | { kind: 'swing'; pid: string } | { kind: 'craft'; pid: string; item: number } | { kind: 'shoot'; x: number; y: number; z: number }
   | { kind: 'pickup'; pid: string; item: number; n: number } | { kind: 'join'; pid: string } | { kind: 'leave'; pid: string }
   | { kind: 'smelt'; x: number; y: number; z: number; item: number } | { kind: 'open'; pid: string; what: 'mesa' | 'horno' | 'cofre' }
-  | { kind: 'eat'; pid: string; item: number } | { kind: 'drop'; pid: string; item: number } | { kind: 'vanish'; x: number; y: number; z: number; near: boolean } | { kind: 'verity'; pid: string; what: string };
+  | { kind: 'eat'; pid: string; item: number } | { kind: 'drop'; pid: string; item: number }
+  | { kind: 'fuse'; x: number; y: number; z: number } | { kind: 'boom'; x: number; y: number; z: number } | { kind: 'vanish'; x: number; y: number; z: number; near: boolean } | { kind: 'verity'; pid: string; what: string };
 
 const MOB: Record<MobKind, { hp: number; speed: number; dmg: number; hw: number; h: number; range: number }> = {
   zombi: { hp: 20, speed: 2.6, dmg: 3, hw: 0.3, h: 1.9, range: 1.3 },
@@ -91,7 +92,10 @@ export interface Game {
   boxes: Map<number, Box>;
   /** Objetos tirados en el suelo. */
   drops: Drop[];
+  /** TNT encendida (por índice del bloque): segundos que le quedan y quién la encendió. */
+  fuses: Map<number, { t: number; owner: string | null }>;
 }
+export const TNT_FUSE = 3, TNT_RADIUS = 3.3;
 /** Objeto en el suelo: lo recoge quien pase por encima (quien lo tiró, pasado un momento). Desaparece a los 5 minutos. */
 export interface Drop { id: number; item: number; n: number; body: Body; age: number; owner: string | null }
 export const DROP_LIFE = 300, DROP_PICK_DELAY = 1.5;
@@ -102,7 +106,7 @@ export const FURNACE = { IN: 0, FUEL: 1, OUT: 2 } as const;
 const newBox = (b: number): Box => ({ kind: b === B.Cofre ? 'cofre' : 'horno', slots: Array.from({ length: b === B.Cofre ? CHEST_SLOTS : 3 }, () => null), burn: 0, burnMax: 0, prog: 0 });
 
 export function newGame(seed: number, rand: () => number = Math.random, mods: ModId[] = []): Game {
-  return { world: generate(seed), seed, time: DAY_SECONDS * 0.05, players: [], mobs: [], arrows: [], changes: [], events: [], nextId: 1, rand, spawnT: 3, mods: new Set(mods.filter(isMod)), boxes: new Map(), drops: [] };
+  return { world: generate(seed), seed, time: DAY_SECONDS * 0.05, players: [], mobs: [], arrows: [], changes: [], events: [], nextId: 1, rand, spawnT: 3, mods: new Set(mods.filter(isMod)), boxes: new Map(), drops: [], fuses: new Map() };
 }
 
 /** De 0 a 1 a lo largo del día: 0 amanece, 0,25 mediodía, 0,5 anochece, 0,75 medianoche. */
@@ -373,6 +377,7 @@ export function place(g: Game, pid: string): boolean {
   if (item !== null && FOOD[item]) return eat(g, p, item);
   if (def?.armor) return armorEquip(g, pid, p.sel);
   if (def?.egg) return useEgg(g, p, item!, def.egg);
+  if (item === I.Mechero) return useLighter(g, p);
   if (!def?.block) return false;
   const d = lookDir(p.input.yaw, Math.max(-1.55, Math.min(1.55, p.input.pitch))); // la mirada más reciente
   const hit = raycast(g.world, p.body.x, p.body.y + EYE, p.body.z, d[0], d[1], d[2], REACH);
@@ -381,8 +386,7 @@ export function place(g: Game, pid: string): boolean {
   const b = def.block;
   if (BLOCKS[b].cross) {
     const below = g.world.get(hit.px, hit.py - 1, hit.pz);
-    // La antorcha necesita algo sólido al lado o debajo; las flores, tierra o hierba debajo
-    if (b === B.Antorcha ? !isSolid(below) && !isSolid(g.world.get(hit.x, hit.y, hit.z)) : below !== B.Hierba && below !== B.Tierra) return false;
+    if (!canStand(g, b, below, g.world.get(hit.x, hit.y, hit.z))) return false;
   }
   if (BLOCKS[b].solid) {
     g.world.set(hit.px, hit.py, hit.pz, b, false); // comprobar que no atrapa a nadie
@@ -396,6 +400,72 @@ export function place(g: Game, pid: string): boolean {
   if (b === B.Horno || b === B.Cofre) g.boxes.set(key(hit.px, hit.py, hit.pz), newBox(b));
   g.events.push({ kind: 'place', pid, x: hit.px, y: hit.py, z: hit.pz, b });
   return true;
+}
+
+/** Dónde se puede poner cada planta o adorno que no es un cubo (según lo que tiene debajo o al lado). */
+function canStand(_g: Game, b: number, below: number, side: number): boolean {
+  switch (b) {
+    case B.Antorcha: return isSolid(below) || isSolid(side); // algo sólido al lado o debajo
+    case B.SetaRoja: case B.SetaMarron: return isSolid(below); // en cualquier suelo
+    case B.Cana: return below === B.Cana || below === B.Arena || below === B.Hierba || below === B.Tierra; // se apila
+    case B.Telarana: return true; // se queda colgada en cualquier sitio
+    default: return below === B.Hierba || below === B.Tierra; // flores y hierba
+  }
+}
+/** Mechero: enciende la TNT a la que se apunta. */
+function useLighter(g: Game, p: Player): boolean {
+  const d = lookDir(p.input.yaw, Math.max(-1.55, Math.min(1.55, p.input.pitch)));
+  const hit = raycast(g.world, p.body.x, p.body.y + EYE, p.body.z, d[0], d[1], d[2], REACH);
+  if (!hit || g.world.get(hit.x, hit.y, hit.z) !== B.TNT) return false;
+  ignite(g, hit.x, hit.y, hit.z, TNT_FUSE, p.id);
+  return true;
+}
+function ignite(g: Game, x: number, y: number, z: number, t: number, owner: string | null) {
+  setBlock(g, x, y, z, B.TNTEncendida);
+  g.fuses.set(key(x, y, z), { t, owner });
+  g.events.push({ kind: 'fuse', x, y, z });
+}
+/** Cuenta atrás de la TNT encendida; al llegar a cero, explota. */
+function stepFuses(g: Game, dt: number) {
+  for (const [k, f] of [...g.fuses]) {
+    const [x, y, z] = unkey(k);
+    if (g.world.get(x, y, z) !== B.TNTEncendida) { g.fuses.delete(k); continue; } // la han quitado
+    f.t -= dt;
+    if (f.t <= 0) { g.fuses.delete(k); explode(g, x, y, z, f.owner); }
+  }
+}
+/** Explosión: rompe los bloques de alrededor (menos la roca base y la obsidiana), enciende otra TNT cercana y daña a quien esté cerca. */
+export function explode(g: Game, x: number, y: number, z: number, owner: string | null) {
+  setBlock(g, x, y, z, B.Aire);
+  const cx = x + 0.5, cy = y + 0.5, cz = z + 0.5, R = Math.ceil(TNT_RADIUS);
+  for (let dx = -R; dx <= R; dx++) for (let dy = -R; dy <= R; dy++) for (let dz = -R; dz <= R; dz++) {
+    // Borde irregular, para que el hoyo no sea una esfera perfecta
+    if (Math.hypot(dx, dy, dz) > TNT_RADIUS - g.rand() * 0.8) continue;
+    const bx = x + dx, by = y + dy, bz = z + dz;
+    if (by <= 0 || by >= H) continue;
+    const b = g.world.get(bx, by, bz);
+    if (b === B.Aire || b === B.RocaBase || b === B.Obsidiana || b === B.TNTEncendida) continue;
+    if (b === B.TNT) { ignite(g, bx, by, bz, 0.4 + g.rand() * 0.6, owner); continue; } // reacción en cadena
+    const bi = key(bx, by, bz), box = g.boxes.get(bi);
+    if (box) { for (const s of box.slots) if (s) dropAt(g, s.id, s.n, bx + 0.5, by + 0.5, bz + 0.5); g.boxes.delete(bi); }
+    setBlock(g, bx, by, bz, B.Aire);
+  }
+  const reach = TNT_RADIUS * 2;
+  for (const p of g.players) {
+    const d = Math.hypot(p.body.x - cx, p.body.y + 0.9 - cy, p.body.z - cz);
+    if (d >= reach) continue;
+    const k = 1 - d / reach, dl = Math.hypot(p.body.x - cx, p.body.z - cz) || 1;
+    hurt(g, p, Math.round(14 * k), ((p.body.x - cx) / dl) * 10 * k, ((p.body.z - cz) / dl) * 10 * k);
+  }
+  for (const m of g.mobs) {
+    if (m.hp <= 0 || m.kind === 'sombra') continue;
+    const d = Math.hypot(m.body.x - cx, m.body.y + 0.5 - cy, m.body.z - cz);
+    if (d < reach) hitMob(g, m, Math.round(16 * (1 - d / reach)), cx, cz, owner);
+  }
+  g.events.push({ kind: 'boom', x: cx, y: cy, z: cz });
+}
+function dropAt(g: Game, item: number, n: number, x: number, y: number, z: number) {
+  g.drops.push({ id: g.nextId++, item, n, owner: null, age: DROP_PICK_DELAY, body: { x, y, z, vx: (g.rand() - 0.5) * 3, vy: 4, vz: (g.rand() - 0.5) * 3, onGround: false, fallFrom: y } });
 }
 
 /** Huevo de generación: aparece el ser en el hueco al que se apunta. */
@@ -418,7 +488,11 @@ function eat(g: Game, p: Player, item: number): boolean {
   const v = FOOD[item]!;
   if (g.mods.has('supervivencia')) { if (p.food >= MAX_FOOD) return false; p.food = Math.min(MAX_FOOD, p.food + v); }
   else { if (p.hp >= MAX_HP) return false; p.hp = Math.min(MAX_HP, p.hp + Math.ceil(v / 2)); }
-  if (!isCreative(g)) removeItem(p.inv, item, 1);
+  if (item === I.ManzanaDorada) p.hp = Math.min(MAX_HP, p.hp + 8); // la manzana dorada además cura cuatro corazones
+  if (!isCreative(g)) {
+    removeItem(p.inv, item, 1);
+    if (item === I.SopaSetas) addItem(p.inv, I.Cuenco, 1); // queda el cuenco vacío
+  }
   g.events.push({ kind: 'eat', pid: p.id, item });
   return true;
 }
@@ -450,7 +524,9 @@ export function respawn(g: Game, pid: string) {
 export function movePlayer(g: Game, p: Player, inp: PInput, dt: number): number {
   const m = Math.hypot(inp.mx, inp.mz), k = m > 1 ? 1 / m : 1;
   p.flying = isCreative(g) && !!inp.fly;
-  const v = walkSpeed(g.mods) * (p.flying ? 2 : 1);
+  // La telaraña frena mucho a quien está dentro
+  const web = [0.2, 1.2].some((dy) => g.world.get(Math.floor(p.body.x), Math.floor(p.body.y + dy), Math.floor(p.body.z)) === B.Telarana);
+  const v = walkSpeed(g.mods) * (p.flying ? 2 : 1) * (web ? 0.25 : 1);
   // Volando (creativo): sin gravedad; saltar sube y "bajar" baja
   const fly = p.flying ? (inp.jump ? 7 : inp.down ? -7 : 0) : null;
   return moveBody(g.world, p.body, inp.mx * k * v, inp.mz * k * v, inp.jump, dt, 0.3, 1.8, jumpSpeed(g.mods), fly);
@@ -477,8 +553,8 @@ function lootOf(g: Game, kind: MobKind): [number, number][] {
     case 'vaca': return [[I.FileteCrudo, r(1, 3)], [I.Cuero, r(0, 2)]];
     case 'gallina': return [[I.PolloCrudo, 1], [I.Pluma, r(0, 2)]];
     case 'oveja': return [[I.CorderoCrudo, r(1, 2)], [B.Lana, 1]];
-    case 'esqueleto': return [[I.Hueso, r(0, 2)], [g.rand() < 0.5 ? I.Flecha : I.Palo, r(0, 2)]];
-    case 'arana': return [[I.Cuerda, r(0, 2)]];
+    case 'esqueleto': return [[I.Hueso, r(0, 2)], [g.rand() < 0.5 ? I.Flecha : I.Palo, r(0, 2)], [I.Polvora, r(0, 1)]];
+    case 'arana': return [[I.Cuerda, r(0, 2)], [I.Polvora, g.rand() < 0.3 ? 1 : 0]];
     case 'zombi': return g.rand() < 0.6 ? [[I.CarnePodrida, r(1, 2)]] : g.rand() < 0.4 ? [[I.Carbon, 1]] : [];
     default: return [];
   }
@@ -545,7 +621,8 @@ function stepPlayer(g: Game, p: Player, dt: number) {
     // Una antorcha o una flor sin apoyo cae con el bloque
     const above = g.world.get(hit.x, hit.y + 1, hit.z);
     if (BLOCKS[above]?.cross) { setBlock(g, hit.x, hit.y + 1, hit.z, B.Aire); if (!isCreative(g)) addItem(p.inv, above, 1); }
-    if (drop !== null) { addItem(p.inv, drop, 1); g.events.push({ kind: 'pickup', pid: p.id, item: drop, n: 1 }); }
+    const dn = drop === I.Lapislazuli ? 3 + Math.floor(g.rand() * 4) : 1; // el lapislázuli sale a puñados
+    if (drop !== null) { addItem(p.inv, drop, dn); g.events.push({ kind: 'pickup', pid: p.id, item: drop, n: dn }); }
     if (b === B.Hojas && !isCreative(g) && g.rand() < 0.08) { addItem(p.inv, I.Manzana, 1); g.events.push({ kind: 'pickup', pid: p.id, item: I.Manzana, n: 1 }); }
     g.events.push({ kind: 'break', pid: p.id, x: hit.x, y: hit.y, z: hit.z, b });
     p.mine = null;
@@ -713,6 +790,7 @@ function stepMob(g: Game, m: Mob, dt: number) {
 export function step(g: Game, dt: number) {
   g.time += dt;
   stepFurnaces(g, dt);
+  stepFuses(g, dt);
   for (const p of g.players) stepPlayer(g, p, dt);
   g.spawnT -= dt;
   if (g.spawnT <= 0) { g.spawnT = g.mods.has('terror') ? 1.2 : 2; trySpawn(g); if (g.rand() < 0.35) trySpawnAnimal(g); }

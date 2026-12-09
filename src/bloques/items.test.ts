@@ -15,7 +15,9 @@ test('recetas: todo lo que usan y dan existe, y ningún objeto pisa a un bloque'
     for (const [id] of r.needs) assert.ok(ITEMS.has(id), `${r.id}: no existe el material ${id}`);
   }
   for (const [a, b] of Object.entries(SMELT)) { assert.ok(ITEMS.has(Number(a))); assert.ok(ITEMS.has(b!)); }
-  assert.ok(BLOCKS.length < 100, 'los bloques tienen que quedarse por debajo de 100 (los objetos empiezan ahí)');
+  // Los bloques van del 0 al 99 y del 200 al 255: del 100 al 199 son objetos (los huecos no tienen nombre)
+  assert.ok(BLOCKS.length <= 256, 'los bloques caben en un byte');
+  for (let id = 100; id < 200; id++) assert.equal(BLOCKS[id].name, '', `el ${id} es de los objetos`);
   const items = [...ITEMS.keys()].filter((id) => id >= 100);
   assert.equal(new Set(items).size, items.length);
 });

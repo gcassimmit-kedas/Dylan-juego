@@ -242,10 +242,87 @@ Object.assign(PAINT, {
     if (y < top) return { c: [0, 0, 0], h: 0, a: 0 };
     return { c: mix([58, 104, 38], [118, 170, 70], 1 - (y - top) / (16 - top)), h: 1 };
   },
+  mushRed: (x: number, y: number): Px => mushroom(x, y, [196, 36, 40], true),
+  mushBrown: (x: number, y: number): Px => mushroom(x, y, [150, 110, 80], false),
+  cane: (x: number, y: number): Px => {
+    // Tres tallos con nudos
+    const stalk = [3, 8, 12].find((sx) => x === sx || x === sx + 1);
+    if (stalk === undefined) return (x === 5 || x === 10) && y % 5 === 2 ? { c: [110, 170, 70], h: 1 } : { c: [0, 0, 0], h: 0, a: 0 };
+    const knot = (y + stalk) % 6 === 0;
+    return { c: knot ? [150, 190, 100] : x === stalk ? [170, 214, 120] : [120, 170, 80], h: 1 };
+  },
+  bookshelf: (x: number, y: number, r: () => number): Px => {
+    if (y < 1 || y > 14 || y === 7 || y === 8) return PAINT.planks(x, y, r);
+    const book = Math.floor(x / 2) + (y > 8 ? 3 : 0), cols: RGB[] = [[160, 40, 40], [50, 80, 150], [60, 120, 60], [150, 120, 60], [110, 60, 120], [170, 150, 110]];
+    const col = cols[book % cols.length];
+    if (x % 2 === 1 && r() < 0.5) return { c: [40, 28, 18], h: 0 };
+    return { c: shade(col, y === 1 || y === 9 ? 1.2 : 0.95), h: 0.8 };
+  },
+  pumpkinTop: (x: number, y: number, r: () => number): Px => {
+    if (Math.hypot(x - 7.5, y - 7.5) < 1.6) return { c: [90, 70, 30], h: 1 };
+    return { c: shade([220, 130, 30], (x + y) % 4 === 0 ? 0.85 : 0.97 + r() * 0.05), h: 0.7 };
+  },
+  pumpkinSide: (x: number, _y: number, r: () => number): Px => ({ c: shade([224, 136, 32], x % 4 === 0 ? 0.78 : 0.96 + r() * 0.06), h: x % 4 === 0 ? 0.2 : 0.8 }),
+  pumpkinFace: (x: number, y: number, r: () => number): Px => {
+    const eye = (y >= 4 && y <= 6 && ((x >= 3 && x <= 5) || (x >= 10 && x <= 12)));
+    const mouth = (y === 10 && x >= 3 && x <= 12) || (y === 11 && x >= 4 && x <= 11 && x % 3 !== 0);
+    if (eye || mouth) return { c: [255, 220, 90], h: 0 };
+    return PAINT.pumpkinSide!(x, y, r);
+  },
+  obsidian: (_x: number, _y: number, r: () => number): Px => { const v = r(); return { c: v < 0.12 ? [80, 50, 120] : v < 0.4 ? [30, 20, 46] : [18, 12, 28], h: v }; },
+  glowstone: (x: number, y: number, r: () => number): Px => {
+    const v = r(), cell = (Math.floor(x / 4) + Math.floor(y / 4)) % 2;
+    return { c: v < 0.2 ? [255, 250, 200] : cell ? [240, 190, 90] : [200, 140, 60], h: v };
+  },
+  ice: (x: number, y: number, r: () => number): Px => {
+    const crack = (x + y * 2) % 11 === 0 || (x * 3 - y + 30) % 13 === 0;
+    return { c: crack ? [220, 240, 255] : shade([150, 190, 240], 0.95 + r() * 0.08), h: crack ? 1 : 0.6 };
+  },
+  mossy: (x: number, y: number, r: () => number): Px => {
+    const moss = Math.sin(x * 1.3 + y * 0.7) + Math.cos(y * 1.1 - x * 0.4) + r() * 0.8 > 1.1;
+    return moss ? { c: shade([90, 130, 60], 0.9 + r() * 0.2), h: 0.6 } : PAINT.cobble(x, y, r);
+  },
+  oreLapis: (x: number, y: number, r: () => number): Px => ore(x, y, r, [40, 80, 200], 4),
+  blockLapis: (x: number, y: number, r: () => number): Px => {
+    const edge = x === 0 || y === 0 || x === 15 || y === 15, fleck = r() < 0.08;
+    return { c: edge ? [24, 50, 130] : fleck ? [220, 200, 90] : shade([40, 76, 180], 0.92 + r() * 0.1), h: edge ? 0.2 : 0.8 };
+  },
+  cobweb: (x: number, y: number): Px => {
+    const d = x - y, e = x + y - 15;
+    const line = d === 0 || e === 0 || x === 7 || y === 7 || [3, 6].some((k) => Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)) === k + 0.5);
+    return line ? { c: [236, 236, 240], h: 1 } : { c: [0, 0, 0], h: 0, a: 0 };
+  },
+  spawner: (x: number, y: number): Px => {
+    const bar = x % 5 === 0 || y % 5 === 0 || x === 15 || y === 15;
+    return bar ? { c: [40, 50, 70], h: 1 } : { c: [0, 0, 0], h: 0, a: 0 };
+  },
+  tntSide: (x: number, y: number, r: () => number): Px => {
+    if (y >= 4 && y <= 10) {
+      const W = ['###.#..#.###', '.#..##.#..#.', '.#..#.##..#.', '.#..#..#..#.', '.#..#..#..#.'];
+      const ch = y >= 5 && y <= 9 && x >= 2 && x <= 13 ? W[y - 5][x - 2] : '.';
+      return { c: ch === '#' ? [30, 30, 30] : [236, 232, 224], h: 0.5 };
+    }
+    return { c: shade([200, 50, 40], x % 4 === 3 ? 0.75 : 0.95 + r() * 0.08), h: x % 4 === 3 ? 0.2 : 0.8 };
+  },
+  tntTop: (x: number, y: number, r: () => number): Px => {
+    if (Math.hypot(x - 7.5, y - 7.5) < 1.5) return { c: [60, 60, 60], h: 1 };
+    return { c: shade([200, 50, 40], (x % 4 === 3 || y % 4 === 3) ? 0.7 : 0.95 + r() * 0.08), h: 0.6 };
+  },
+  tntBottom: (x: number, y: number, r: () => number): Px => ({ c: shade([180, 44, 36], (x % 4 === 3 || y % 4 === 3) ? 0.7 : 0.95 + r() * 0.08), h: 0.6 }),
+  tntLit: (_x: number, _y: number, r: () => number): Px => ({ c: shade([255, 236, 220], 0.92 + r() * 0.08), h: 0.6 }),
   flowerRed: (x: number, y: number): Px => flower(x, y, [200, 40, 44], [250, 110, 100]),
   flowerYellow: (x: number, y: number): Px => flower(x, y, [240, 196, 30], [255, 236, 120]),
   flowerBlue: (x: number, y: number): Px => flower(x, y, [70, 110, 220], [150, 180, 255]),
 });
+/** Seta: tallo claro y sombrero de color (con motas blancas la roja). */
+function mushroom(x: number, y: number, cap: RGB, spots: boolean): Px {
+  if (x >= 7 && x <= 8 && y >= 9 && y <= 14) return { c: [226, 214, 190], h: 1 };
+  if (y >= 5 && y <= 8 && Math.abs(x - 7.5) <= 5 - (y === 5 ? 2 : y === 6 ? 1 : 0)) {
+    const dot = spots && ((x + y * 3) % 5 === 0);
+    return { c: dot ? [250, 250, 250] : shade(cap, y === 5 ? 1.15 : y === 8 ? 0.8 : 1), h: 1 };
+  }
+  return { c: [0, 0, 0], h: 0, a: 0 };
+}
 /** Flor: tallo verde y corola de color; lo demás, transparente. */
 function flower(x: number, y: number, c: RGB, light: RGB): Px {
   if (x >= 7 && x <= 8 && y >= 8) return { c: [58, 120, 40], h: 1 };

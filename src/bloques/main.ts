@@ -585,12 +585,13 @@ const CRE_CATS: CreCat[] = ['construccion', 'naturaleza', 'equipo', 'objetos', '
 const CRE_NAME: Record<CreCat, string> = { construccion: 'Construcción', naturaleza: 'Naturaleza', equipo: 'Equipo', objetos: 'Objetos', huevos: 'Huevos' };
 const CRE_ICON: Record<CreCat, IconName> = { construccion: 'brickWall', naturaleza: 'tentTree', equipo: 'pickaxe', objetos: 'backpack', huevos: 'sparkles' };
 const NATURE = new Set<number>([B.Hierba, B.Tierra, B.Piedra, B.Tronco, B.Hojas, B.Arena, B.Grava, B.Carbon, B.Hierro, B.Oro, B.Diamante, B.Esmeralda,
-  B.Nieve, B.PiedraNevada, B.Arcilla, B.Rosa, B.DienteLeon, B.Aciano, B.HierbaAlta]);
+  B.Nieve, B.PiedraNevada, B.Arcilla, B.Rosa, B.DienteLeon, B.Aciano, B.HierbaAlta, B.SetaRoja, B.SetaMarron, B.Cana, B.Calabaza,
+  B.Obsidiana, B.Hielo, B.Lapislazuli, B.Telarana]);
 function creCatOf(id: number): CreCat {
   const d = ITEMS.get(id);
   if (!d) return 'objetos';
   if (d.egg) return 'huevos';
-  if (d.tool || d.armor || id === I.Arco || id === I.Flecha) return 'equipo';
+  if (d.tool || d.armor || id === I.Arco || id === I.Flecha || id === I.Tijeras || id === I.Mechero) return 'equipo';
   if (d.block !== undefined) return NATURE.has(d.block) ? 'naturaleza' : 'construccion';
   return 'objetos';
 }
@@ -897,7 +898,8 @@ function setViewModel(item: number | null) {
 // ---------- Eventos ----------
 const BLOCK_COLOR: Partial<Record<number, number>> = { [B.Hierba]: 0x6e9e3a, [B.Tierra]: 0x7a5a3c, [B.Piedra]: 0x8a8c8e, [B.Adoquin]: 0x7c7e80, [B.Tronco]: 0x6b4c2e,
   [B.Hojas]: 0x3f7a2e, [B.Tablas]: 0xa8834e, [B.Arena]: 0xdccb98, [B.Grava]: 0x7a7470, [B.Carbon]: 0x3a3a3c, [B.Hierro]: 0xd8a880, [B.Oro]: 0xfcde50, [B.Diamante]: 0x60e8e2,
-  [B.Mesa]: 0x9a6a3a, [B.Antorcha]: 0xffc85a, [B.Horno]: 0x6a6a6c, [B.HornoEncendido]: 0x6a6a6c, [B.Cofre]: 0x8a6236 };
+  [B.Mesa]: 0x9a6a3a, [B.Antorcha]: 0xffc85a, [B.Horno]: 0x6a6a6c, [B.HornoEncendido]: 0x6a6a6c, [B.Cofre]: 0x8a6236,
+  [B.Calabaza]: 0xe08820, [B.Obsidiana]: 0x1e142e, [B.TNT]: 0xc83228, [B.Hielo]: 0x96bef0, [B.Libreria]: 0xa8834e, [B.Lapislazuli]: 0x2850c8 };
 let shake = 0;
 function flushEvents(evs: GEvent[]) {
   for (const ev of evs) {
@@ -908,7 +910,7 @@ function flushEvents(evs: GEvent[]) {
         if (mine) sfx.kill(); else sfx.hit();
         break;
       case 'place': if (!mine) sfx.hit(); break;
-      case 'pickup': if (mine) { sfx.pickup(); if (ev.item >= 100) toast(`+${ev.n} ${itemName(ev.item)}`); } break;
+      case 'pickup': if (mine) { sfx.pickup(); if (ITEMS.get(ev.item)?.block === undefined) toast(`+${ev.n} ${itemName(ev.item)}`); } break;
       case 'craft': if (mine) { sfx.wave(); toast(`Has fabricado: ${itemName(ev.item)}`); renderInventory(); } break;
       case 'hurt':
         if (mine) { sfx.hurt(); hurtFlash.classList.add('on'); setTimeout(() => hurtFlash.classList.remove('on'), 90); shake = Math.max(shake, 0.25); }
@@ -924,6 +926,15 @@ function flushEvents(evs: GEvent[]) {
       case 'shoot': sfx.enemyShoot(); break;
       case 'smelt': if (Math.hypot(ev.x - me.body.x, ev.z - me.body.z) < 8) sfx.pickup(); if (!$('box').hidden) renderBox(); break;
       case 'drop': if (mine) sfx.pickup(); break;
+      case 'fuse': if (Math.hypot(ev.x - me.body.x, ev.z - me.body.z) < 24) sfx.fuse(); break;
+      case 'boom': {
+        const d = Math.hypot(ev.x - me.body.x, ev.y - me.body.y, ev.z - me.body.z);
+        fx.sparks(ev.x, ev.y, ev.z, 0xffb347, 24, 12);
+        fx.smoke(ev.x, ev.y, ev.z, 10, 0x585450, 2.2, 2);
+        fx.debris(ev.x, ev.y, ev.z, 0x7a5a3c, 16, 9, 0.2);
+        if (d < 40) { sfx.boom(); shake = Math.max(shake, Math.max(0.15, 0.9 - d / 30)); }
+        break;
+      }
       case 'eat': if (mine) { sfx.pickup(); toast(`Te has comido: ${itemName(ev.item).toLowerCase()}`); } break;
       case 'vanish':
         if (ev.near) { sfx.gameover(); hurtFlash.classList.add('on'); setTimeout(() => hurtFlash.classList.remove('on'), 200); shake = Math.max(shake, 0.5); banner('...', '', 'Estaba justo detrás de ti'); }

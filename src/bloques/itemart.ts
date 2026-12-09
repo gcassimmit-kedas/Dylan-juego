@@ -68,6 +68,71 @@ const INGOT = [
   '...abbbbbbbbc...',
   '...cccccccccc...',
 ];
+const BOWL = [
+  '................', '................', '................', '................', '................',
+  '..aaaaaaaaaaaa..',
+  '..affffffffffc..',
+  '..bbbbbbbbbbbc..',
+  '...bbbbbbbbbc...',
+  '....bbbbbbbc....',
+  '.....cccccc.....',
+];
+const PAPER = [
+  '................',
+  '...wwwwwwwwww...',
+  '...wddddddddw...',
+  '...wwwwwwwwww...',
+  '...wddddddddw...',
+  '...wwwwwwwwww...',
+  '...wdddddddww...',
+  '...wwwwwwwwww...',
+  '...wddddddddw...',
+  '...wwwwwwwwww...',
+  '...wdddddwwww...',
+  '...wwwwwwwwww...',
+];
+const BOOK = [
+  '................',
+  '................',
+  '...RRRRRRRRRw...',
+  '..Rrrrrrrrrrw...',
+  '..Rrrrrrrrrrw...',
+  '..Rrr.....rrw...',
+  '..Rrrrrrrrrrw...',
+  '..Rrrrrrrrrrw...',
+  '..Rrrrrrrrrrw...',
+  '..Rrrrrrrrrrw...',
+  '..Rrrrrrrrrrw...',
+  '..Rrrrrrrrrrw...',
+  '..RRRRRRRRRRR...',
+];
+const SHEARS = [
+  '................',
+  '..........mM....',
+  '.........mM.....',
+  '...mM...mM......',
+  '....mM.mM.......',
+  '.....mMM........',
+  '......M.........',
+  '.....hh.hh......',
+  '....h..h..h.....',
+  '....h..h..h.....',
+  '.....hh..hh.....',
+];
+const LIGHTER = [
+  '................',
+  '................',
+  '....mmmm........',
+  '...mMMMMm.......',
+  '...mM..Mm.......',
+  '...mM..Mm.......',
+  '....mmmm........',
+  '.......ffff.....',
+  '......ffffff....',
+  '......fMMMMf....',
+  '......fMMMMf....',
+  '.......ffff.....',
+];
 const APPLE = [
   '................',
   '........s.......',
@@ -177,6 +242,15 @@ function rawPixels(id: number): Px {
     case I.Carbon: for (let y = 4; y < 13; y++) for (let x = 3; x < 13; x++) if (Math.hypot(x - 7.5, y - 8.5) < 4.6) put(x, y, (x + y) % 3 ? '#2a2a2c' : '#4a4a50'); break;
     case I.Diamante: for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) if (Math.abs(x - 7.5) + Math.abs(y - 7.5) < 5) put(x, y, x + y < 14 ? '#b8fff9' : '#3ec8c0'); break;
     case I.Esmeralda: for (let y = 2; y < 14; y++) for (let x = 4; x < 12; x++) if (Math.abs(x - 7.5) * 1.6 + Math.abs(y - 7.5) < 6.5) put(x, y, x + y < 15 ? '#9dffc0' : '#1f9e55'); break;
+    case I.ManzanaDorada: tpl(APPLE, { r: '#ffd23a', R: '#c89a10', l: '#fff4a0', s: '#5a3a1c', g: '#4caf3c' }); break;
+    case I.Cuenco: tpl(BOWL, { a: '#b8874e', b: '#8a6236', c: '#5a3a1c', f: '#3a2814' }); break;
+    case I.SopaSetas: tpl(BOWL, { a: '#b8874e', b: '#8a6236', c: '#5a3a1c', f: '#c89a6a' }); put(6, 7, '#c83228'); put(9, 6, '#7a5a3c'); break;
+    case I.Papel: tpl(PAPER, { w: '#f4f2ea', d: '#d8d4c4' }); break;
+    case I.Libro: tpl(BOOK, { r: '#a8342c', R: '#6a1e18', w: '#f4f2ea' }); break;
+    case I.Tijeras: tpl(SHEARS, { m: '#e2e2e6', M: '#a0a0a8', h: '#c83228' }); break;
+    case I.Lapislazuli: for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) if (Math.abs(x - 7.5) + Math.abs(y - 7.5) * 0.8 < 5) put(x, y, (x * 5 + y * 3) % 7 === 0 ? '#e0c860' : x + y < 14 ? '#4a78e0' : '#2a4aa8'); break;
+    case I.Polvora: for (let y = 6; y < 14; y++) for (let x = 2; x < 14; x++) if (Math.hypot(x - 7.5, (y - 12) * 1.6) < 6 - (y < 9 ? 1 : 0)) put(x, y, (x * 7 + y * 3) % 5 === 0 ? '#8a8a8a' : (x + y) % 3 ? '#4a4a4c' : '#6a6a6c'); break;
+    case I.Mechero: tpl(LIGHTER, { m: '#d8d8dc', M: '#8a8a90', f: '#4a4a50' }); break;
     case I.Manzana: tpl(APPLE, { r: '#e8343c', R: '#a81e28', l: '#ff8a8a', s: '#5a3a1c', g: '#4caf3c' }); break;
     case I.CarnePodrida: meat('#7a8a4a', '#7a8a4a', false, false); for (const [x, y] of [[5, 6], [8, 9], [10, 6], [6, 10]]) put(x, y, '#4a5a2a'); break;
     case I.CarneAsada: meat('#c83c3c', '#8a4a2a', true, true); break;
